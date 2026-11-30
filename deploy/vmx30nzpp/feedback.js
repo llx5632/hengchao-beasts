@@ -324,6 +324,9 @@ export function createFeedbackPlayer(root) {
       if(!reduced){
         const animation=notice.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none',offset:.2},{opacity:1,offset:.85},{opacity:0}],{duration:1500,easing:'ease-out'});
         resultAnimations.add(animation);
+        if(card&&cue.changes.some(change=>change.key==='form'&&change.label.startsWith('持卡进化'))){
+          resultAnimations.add(card.animate([{opacity:.35,transform:'scale(.92)'},{opacity:1,transform:'scale(1.025)',offset:.65},{opacity:1,transform:'scale(1)'}],{duration:680,easing:'ease-out'}));
+        }
         if(card){
           const glow=card.animate([{boxShadow:`0 0 0 2px ${color},0 0 18px ${color}88`},{boxShadow:'0 0 0 0 transparent'}],{duration:680,easing:'ease-out'});
           resultAnimations.add(glow);

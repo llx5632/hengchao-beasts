@@ -47,7 +47,7 @@ export function statusFeedback(before,after,{effects={},finished=false,refresh=n
       }
       changes.push({key:state.key,family:state.family,mode,label});
     }
-    if(before.cards[p]!==after.cards[p])changes.push({key:'form',family:'charge',mode:'trigger',label:'双生形态 · 转换'});
+    if(before.cards[p]!==after.cards[p])changes.push({key:'form',family:'charge',mode:'trigger',label:effects.evolved?.player===p?'持卡进化 · 成长扩容＋50 · 根冠鹿':'双生形态 · 转换'});
     for(const condition of conditions.filter(condition=>condition.p===p)){
       changes.push({key:condition.key,family:'charge',mode:condition.active?'gain':'clear',label:`${condition.name} · ${condition.active?'生效':'解除'}`});
     }

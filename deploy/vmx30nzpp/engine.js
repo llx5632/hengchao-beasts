@@ -1,6 +1,6 @@
 import { CARD, TWIN_PARTNERS, BEATS, METRICS, POINT_NUMBERS, pointMetricIndex } from './data.js';
 import { hardPointAction, hardBattleAction } from './ai.js';
-import { resolveCombatAction, clearCombatStatuses, combatStatusValue, applyRpsLoss, resolveDeclaredHand, RPS_HAND_NAMES, battleForViewer, skillAvailable, skillUnavailableReason, battleActions, twinDamageMultiplier, combatOutcomes, expectedCombatScore, immediateCombatScore, simpleDiceChoice, twinBloodBonus } from './combat.js';
+import { resolveCombatAction, clearCombatStatuses, combatStatusValue, applyRpsLoss, resolveDeclaredHand, RPS_HAND_NAMES, evolutionCandidates, battleForViewer, skillAvailable, skillUnavailableReason, battleActions, twinDamageMultiplier, combatOutcomes, expectedCombatScore, immediateCombatScore, simpleDiceChoice, twinBloodBonus } from './combat.js';
 
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 export const randomInt = (max, rng = Math.random) => Math.min(max - 1, Math.floor(rng() * max));
@@ -44,6 +44,8 @@ function startBattle(m) {
   const cards=m.hands.map(h => CARD[h[0].cardId]);
   m.battle={instances:m.hands.map(h=>({...h[0]})),twinPairs:structuredClone(m.twinBindings??[null,null]),cards:cards.map(c => c.id),hp:cards.map(c => c.hp),remaining:cards.map(c => c.retreat),actor:null,last:null,charge:[false,false],shield:[0,0],echo:[0,0]};
   clearCombatStatuses(m.battle);
+  m.battle.evolutionOrigins=m.hands.map(h=>h[0].cardId==='yajiaolu'?{...h[0]}:null);
+  m.battle.evolutionOptions=m.hands.map((h,p)=>h[0].cardId==='yajiaolu'?m.inventories[p].filter(c=>c.cardId==='genguan'&&c.id!==h[0].id).map(c=>({...c})):[]);
   for (const p of [0,1]) if (BEATS[cards[p].element] === cards[1-p].element) {
     transfer(m,1-p,m.hands[1-p][0].id,'属性克制');
     finish(m,p,`${cards[p].element}克制${cards[1-p].element}，直接获胜`); return;
@@ -95,6 +97,10 @@ function battleAction(m,action) {
   if(action.type==='attack'&&CARD[b.cards[p]].skills[action.skill].effect==='predict'&&!b.prediction?.[p])check(['attack','retreat'].includes(action.prediction),'请先秘密预判进攻或撤退');
   if(action.type==='attack'){
     check(skillAvailable(b,p,action.skill),skillUnavailableReason(b,p,action.skill));
+    if(CARD[b.cards[p]].skills[action.skill].effect==='evolve-root'){
+      const selected=evolutionCandidates(b,p).find(c=>c.id===action.evolutionId);
+      check(selected&&m.inventories[p].some(c=>c.id===selected.id&&c.cardId==='genguan'),'请指定自己实际持有的可用根冠鹿');
+    }
     if(CARD[b.cards[p]].skills[action.skill].effect==='twin-shift')for(const instance of Object.values(b.twinPairs[p]))check(m.inventories[p].some(c=>c.id===instance.id&&c.cardId===instance.cardId),'绑定的双生卡牌不在自己的收藏中');
   }
   const result=resolveCombatAction(b,p,action);
@@ -223,7 +229,7 @@ export function aiAction(m,p,rng=Math.random) {
     const own=CARD[m.battle.cards[p]], other=CARD[m.battle.cards[1-p]], b=battleForViewer(m.battle,p);
     const prediction=b.remaining[1-p]<=1&&b.hp[1-p]<=Math.max(...own.skills.map(s=>s.damage))?'retreat':'attack';
     const hand=own.skills.some(s=>s.effect==='declare-hand')?Object.keys(RPS_HAND_NAMES)[randomInt(3,rng)]:null;
-    const attack=skill=>({type:'attack',player:p,skill,...(own.skills[skill].effect==='declare-hand'?{declaredHand:hand}:{}),...(own.skills[skill].effect==='predict'&&!b.prediction?.[p]?{prediction}:{})});
+    const attack=skill=>({type:'attack',player:p,skill,...(own.skills[skill].effect==='evolve-root'?{evolutionId:evolutionCandidates(b,p)[0]?.id}:{}),...(own.skills[skill].effect==='declare-hand'?{declaredHand:hand}:{}),...(own.skills[skill].effect==='predict'&&!b.prediction?.[p]?{prediction}:{})});
     const options=own.skills.map((s,skill)=>skillAvailable(b,p,skill)?combatOutcomes(b,p,attack(skill)):[]);
     const projected=options.map(rs=>rs[0]??null);
     const lethal=options.findIndex(rs=>rs.length&&rs.every(r=>r.finished&&r.winner===p));

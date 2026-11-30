@@ -1,5 +1,6 @@
 // Current card faces generated from the approved concept style. Deploy build: ASCII names, relative paths.
 export const CURRENT_ART = Object.freeze({
+  "yajiaolu": "art/yajiaolu.webp",
   "mingzhiyuan": "art/mingzhiyuan.webp",
   "caiyeqiaojia": "art/caiyeqiaojia.webp",
   "suizongjuxiang": "art/suizongjuxiang.webp",

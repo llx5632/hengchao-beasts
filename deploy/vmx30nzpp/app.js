@@ -8,7 +8,7 @@ import { freshSession, createLocalMatch } from './session.js';
 import { DIFFICULTIES, normalizeDifficulty } from './ai.js';
 import { scheduledStep, pointRoundPending } from './flow.js';
 import { SELECTION_SORTS, selectionCards, selectionSummary } from './selection.js';
-import { previewSkill, battleEndedBySurrender, combatStatuses, resolveCombatAction, battleForViewer, skillAvailable, skillUnavailableReason, twinBloodBonus, RPS_HAND_NAMES } from './combat.js';
+import { previewSkill, battleEndedBySurrender, combatStatuses, resolveCombatAction, battleForViewer, skillAvailable, skillUnavailableReason, twinBloodBonus, evolutionCandidates, RPS_HAND_NAMES } from './combat.js';
 import { selectionDraft, createPreset, resolvePreset, canLeaveSelection } from './roster.js';
 import { newTutorial, beginTutorialLesson, tutorialAction } from './tutorial.js';
 import { renderTutorial } from './tutorial-ui.js';
@@ -226,6 +226,7 @@ function skillButton(battle,p,skill,index){
   if(skill.effect==='declared-strike'&&battle.declaredStrike?.[p])notes.push('用宣告拳型获胜，本次俯风截羽伤害＋55。');
   if(skill.effect==='predict'&&!actual.effectSkipped)notes.push(battle.prediction?.[p]?'保留已封存预判，不改选、不叠加。':'点击后秘密选择预判进攻或撤退，与本次技能一并封存。');
   if(battle.prediction?.[1-p])notes.push('对方的秘密预判将在本次行动结束后揭晓。');
+  if(skill.effect==='evolve-root')notes.push(actual.evolved?`完整行动末进化为根冠鹿，成长扩容＋50（非治疗），剩余撤退${battle.remaining[p]} → ${actual.ownRetreat}，取得2次根劲；之后败北只失去投入的成体。`:'本次结算即结束战斗，不进化，根冠鹿保留；败北仍失去芽角鹿。');
   if(actual.transformed)notes.push(`伤害后转为${CARD[actual.transformed.to].name}，继承全部战斗状态；若战败，失去${CARD[actual.transformed.to].name}。`);
   if(actual.effectSkipped)notes.push(actual.reflectTriggered.some(Boolean)?'先完成反刺及死亡反应，本次战斗结束，附加效果不再触发。':actual.deathTriggered.some(Boolean)?'直接伤害使对方归零，先处理伏印；本招附加效果不再触发。':'伤害致胜后立即结算，附加效果不再触发。');
   else if(actual.lethal)notes.push('本次可击败对方，结束对局。');
@@ -654,6 +655,10 @@ document.addEventListener('click',event=>{
   if(a==='dice-keep'||a==='dice-reroll')return send({type:a,player:p});
   if(a==='attack'){
     const skill=Number(target.dataset.skill);
+    if(CARD[m.battle.cards[p]].skills[skill].effect==='evolve-root'){
+      const candidates=evolutionCandidates(m.battle,p);
+      modal('引根展冠 · 选择投入的成体',`<p>先造成10基础伤害。完整行动末双方仍存活才进化，保留伤势，最大及当前HP＋50、剩余撤退＋2（上限5），取得2次根劲。成功后败北只失去所选根冠鹿，芽角鹿保留；未进化则根冠鹿保留。</p><div class="toolbar">${candidates.map((instance,i)=>btn(`投入根冠鹿 ${i+1}`,'evolve-root','',`data-instance="${esc(instance.id)}" data-skill="${skill}"`)).join('')}</div>`);return;
+    }
     if(CARD[m.battle.cards[p]].skills[skill].effect==='declare-hand'){
       const buttons=Object.entries(RPS_HAND_NAMES).map(([hand,label])=>btn(`宣告${label}`,'declare-hand','',`data-hand="${hand}" data-skill="${skill}"`)).join('');
       modal('展冠鸣哨 · 公开宣告',`<p>选择一个公开宣告的拳型。下一轮仍可自由出拳。</p><div class="toolbar">${buttons}</div>`);return;
@@ -662,6 +667,10 @@ document.addEventListener('click',event=>{
       modal('秘密预判对方的下一次行动',`<p>选择进攻或撤退，与本次伏路预判一并封存。对手行动结束后才揭晓；猜中且战斗继续，下次进攻＋30。</p><div class="toolbar">${btn('预判进攻并施放','prediction-attack','',`data-skill="${skill}"`)}${btn('预判撤退并施放','prediction-retreat','ghost',`data-skill="${skill}"`)}</div>`);return;
     }
     return send({type:'attack',player:p,skill});
+  }
+  if(a==='evolve-root'){
+    document.querySelector('#dialog').close();
+    return send({type:'attack',player:p,skill:Number(target.dataset.skill),evolutionId:target.dataset.instance});
   }
   if(a==='declare-hand'){
     document.querySelector('#dialog').close();

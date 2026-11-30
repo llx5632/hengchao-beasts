@@ -2,7 +2,7 @@ import { CARD, TWIN_PARTNERS } from './data.js';
 import { statusFeedback } from './status-feedback.js';
 export function battleEndedBySurrender(m){return Boolean(m.mode==='battle'&&m.status==='finished'&&m.transfers?.some(t=>t.reason==='战斗投降'));}
 export const RPS_HAND_NAMES = Object.freeze({rock:'石头',paper:'布',scissors:'剪刀'});
-const empty=()=>({declaredHand:[null,null],declaredStrike:[false,false],charge:[false,false],shield:[0,0],echo:[0,0],burn:[0,0],mark:[null,null],weaken:[0,0],root:[0,0],seal:[false,false],debt:[0,0],wind:[-1,-1],prediction:[null,null],foresight:[0,0],deathWard:[0,0],deathUsed:[false,false],deathPower:[0,0],reviveWard:[false,false],reviveUsed:[false,false],reflectWard:[false,false],reflectRate:[0,0],reflectCap:[0,0],reflectSource:[null,null],cooling:[0,0],coolingMultiplier:[1,1],coolingSource:[null,null]});
+const empty=()=>({evolved:[false,false],declaredHand:[null,null],declaredStrike:[false,false],charge:[false,false],shield:[0,0],echo:[0,0],burn:[0,0],mark:[null,null],weaken:[0,0],root:[0,0],seal:[false,false],debt:[0,0],wind:[-1,-1],prediction:[null,null],foresight:[0,0],deathWard:[0,0],deathUsed:[false,false],deathPower:[0,0],reviveWard:[false,false],reviveUsed:[false,false],reflectWard:[false,false],reflectRate:[0,0],reflectCap:[0,0],reflectSource:[null,null],cooling:[0,0],coolingMultiplier:[1,1],coolingSource:[null,null]});
 // One invocation per resolved, non-tied RPS. Preview/AI use the same transition.
 export function applyRpsLoss(battle,loser){
   const wind=[...(battle.wind??[-1,-1])];
@@ -25,9 +25,13 @@ export function canTwinShift(battle,player){
   const partner=TWIN_PARTNERS[battle.cards[player]], pair=battle.twinPairs?.[player];
   return Boolean(partner&&pair?.[partner]?.cardId===partner&&pair?.[battle.cards[player]]?.cardId===battle.cards[player]);
 }
+export function evolutionCandidates(battle,player){
+  return battle.cards[player]==='yajiaolu'&&!battle.evolved?.[player]?(battle.evolutionOptions?.[player]??[]):[];
+}
 export function skillUnavailableReason(battle,player,index){
   const card=CARD[battle.cards[player]],skill=card.skills[index];
   if(!skill)return '请选择有效技能';
+  if(skill.effect==='evolve-root'&&!evolutionCandidates(battle,player).length)return '缺少可用根冠鹿，无法引根展冠';
   if(skill.effect==='twin-shift'&&!canTwinShift(battle,player))return `缺少已绑定的双生伙伴，无法使用${skill.name}`;
   if(skill.effect==='revive-ward'){
     if(battle.reviveUsed?.[player]||battle.reviveWard?.[player])return '本场回生伏印已施放，不能重复使用';
@@ -61,10 +65,10 @@ export function declaredStrikeBonus(battle,player,skill){
   return skill.effect==='declared-strike'&&battle.declaredStrike?.[player]?skill.amount:0;
 }
 export function battleActions(battle,player){
-  return CARD[battle.cards[player]].skills.flatMap((s,skill)=>!skillAvailable(battle,player,skill)?[]:s.effect==='predict'&&!battle.prediction?.[player]?[{type:'attack',skill,prediction:'attack'},{type:'attack',skill,prediction:'retreat'}]:[{type:'attack',skill,...(s.effect==='declare-hand'?{declaredHand:'rock'}:{})}]).concat({type:'retreat'});
+  return CARD[battle.cards[player]].skills.flatMap((s,skill)=>!skillAvailable(battle,player,skill)?[]:s.effect==='evolve-root'?evolutionCandidates(battle,player).map(instance=>({type:'attack',skill,evolutionId:instance.id})):s.effect==='predict'&&!battle.prediction?.[player]?[{type:'attack',skill,prediction:'attack'},{type:'attack',skill,prediction:'retreat'}]:[{type:'attack',skill,...(s.effect==='declare-hand'?{declaredHand:'rock'}:{})}]).concat({type:'retreat'});
 }
 export function clearCombatStatuses(s){Object.assign(s,empty());}
-export function combatStatusKey(s){return JSON.stringify([s.cards,s.twinPairs??null,...Object.entries(empty()).map(([k,v])=>s[k]??v)]);}
+export function combatStatusKey(s){return JSON.stringify([s.cards,s.twinPairs??null,s.evolutionOptions??null,s.instances??null,...Object.entries(empty()).map(([k,v])=>s[k]??v)]);}
 export function combatStatusValue(s,p){
   const reflect=i=>{
     if(!s.reflectWard?.[i])return 0;
@@ -79,6 +83,7 @@ export function combatStatusValue(s,p){
 }
 export function combatStatuses(s,p,viewer=0){
   const c=CARD[s.cards[p]],out=[],other=1-p,add=(id,label,active,detail)=>out.push({id,label,active,detail});
+  if(c.id==='yajiaolu'||s.evolutionOrigins?.[p])add('evolution',`失卡对象：${c.name}${s.evolved?.[p]?' · 已进化':c.id==='yajiaolu'?' · 幼体':''}`,Boolean(s.evolved?.[p]),'引根展冠每战单向一次，完整行动末双方存活才投入指定根冠鹿，最大及当前HP＋50，剩余撤退＋2上限5，取得2次根劲。进化前败北失去芽角鹿，成功后败北只失去投入的根冠鹿；伤势和其他状态保留，撤退与平局保卡。');
   if(c.id==='chihoubaolong'||s.cooling?.[p])add('cooling',s.cooling?.[p]?`散热开鳞 · 受直接伤害×${coolingMultiplier(s,p)} · 余${s.cooling[p]}次对方进攻`:'散热：未开启 · 沸喉焚咬可强化',!!s.cooling?.[p],`来源：${CARD[s.coolingSource?.[p]]?.name??'赤喉暴龙'}的沸喉焚咬。无散热时60＋70至130，战斗继续才获得散热。之后2次对方实际技能进攻的直接伤害×1.5，最后一次先增伤再结束，0直接扣血也计次。自己的进攻、双方撤退、猜拳和等待不计次；持续伤害、旧伤、反刺、殒爆和自伤不增幅也不计次。散热中重施仅60，不强化、不刷新、不补次；治疗、回生及双生转换保留来源与次数。用完后可再次强化，战斗结束清除。`);
   if(c.id==='huangjitun'||s.reflectWard?.[p])add('reflect-ward',s.reflectWard?.[p]?`反刺待发 · ${s.reflectRate[p]}% · 上限${s.reflectCap[p]} · 致命可触发`:'反刺：未准备',!!s.reflectWard?.[p],`来源：${CARD[s.reflectSource?.[p]]?.name??'簧棘鲀'}的绷棘待发。下次受到对方技能的正数实际直接扣血时，按100%反伤、原始反伤最多50，消耗一次；致命受击仍先反刺再判胜负。原受伤照常承受，不含溢出、旧伤、持续伤害、自伤、殒爆或另一笔反伤，不递归。0直接扣血不消费；不叠加，持续至触发或战斗结束，触发后可重新花一次进攻准备。反刺受目标护盾与封伤影响；双方归零平局保卡。`);
   if(c.id==='cangquanyuan'||s.reviveWard?.[p])add('revive-ward',s.reviveWard?.[p]?'回生伏印：待触发':s.reviveUsed?.[p]?'回生伏印：本场已用':s.hp[p]*2<c.hp?'回生伏印：可施放':'回生伏印：未到半血以下',!!s.reviveWard?.[p],'来源：回生伏印。HP严格低于半血时每战仅可施放一次；先造成15基础伤害，战斗继续则挂印，覆盖当次行动末，持续到触发或战斗结束。有效印使致命伤归零（含恰好归零）后、最终胜负前，HP直接恢复至最大HP的50%，无论溢出多少均不再扣除该次溢出。保留其他状态，不补行动；同批持续伤害双方归零仍平局，不回生。投降、属性直胜和成功撤退不触发。');
@@ -105,13 +110,14 @@ export function combatStatuses(s,p,viewer=0){
   if(s.burn?.[p])add('burn',`余烬15 · 余${s.burn[p]}次双方行动`,true,`来源：${CARD[s.cards[other]].name}的烬羽横扫。任一方进攻或撤退后，战斗仍继续则扣15；首次施加从下次行动起，猜拳不触发。先回血后持续伤害，直接击败或撤退成功立即结束。刷新至2次、不叠加；旧烙印即使本次刷新也正常触发。`);
   if(s.mark?.[p]===other)add('mark','晶痕 · 对方猛咬＋25',true,`来源：${CARD[s.cards[other]].name}的碎晶飞掷。只被施加者的裂晶猛咬消耗，不叠加；盾抵消仍消耗，猜拳及其他行动保留。`);
   if(s.weaken?.[p])add('weaken',`攻击－25% · 余${s.weaken[p]}次进攻`,true,`来源：${CARD[s.cards[other]].name}的抑力孢雾。强化后的直接伤害乘75%向下取整，再减护盾；不减回血、阻退、状态或持续伤害。0实际伤害仍消耗，撤退/猜拳不消耗，刷新为2次、不叠加。`);
-  if(c.id==='genguan')add('root',s.root?.[p]?`根劲＋20 · 余${s.root[p]}次撞击`:'根劲：未蓄能',!!s.root?.[p],'来源：扎根蓄能。无根劲且自己剩余撤退＜5时，实际＋1才获得2次根劲；只强化根角冲撞各＋20。已有根劲不刷新、不重复付代价，上限时无法蓄能；用完不返还撤退点数。');
+  if(c.id==='genguan')add('root',s.root?.[p]?`根劲＋20 · 余${s.root[p]}次撞击`:'根劲：未蓄能',!!s.root?.[p],'来源：扎根蓄能或引根展冠。进化入场获得2次；扎根蓄能在无根劲且自己剩余撤退＜5时，实际＋1才获得2次根劲；只强化根角冲撞各＋20。已有根劲不刷新、不重复付代价，上限时无法蓄能；用完不返还撤退点数。');
   return out;
 }
 // Preview, real play and AI share an immutable resolver.
 export function resolveCombatAction(battle,player,action){
   const state={...battle,dicePending:null,cards:[...battle.cards],hp:[...battle.hp],remaining:[...battle.remaining],...(battle.instances?{instances:[...battle.instances]}:{})};
   if(action.type==='attack'&&!skillAvailable(battle,player,action.skill))throw new Error(skillUnavailableReason(battle,player,action.skill));
+  if(action.type==='attack'&&CARD[battle.cards[player]].skills[action.skill].effect==='evolve-root'&&!evolutionCandidates(battle,player).some(c=>c.id===action.evolutionId))throw new Error('请指定可用的根冠鹿实例');
   for(const [k,v] of Object.entries(empty()))state[k]=[...(battle[k]??v)];
   const other=1-player,startCooling=state.cooling[player],startWard=[...state.deathWard],startBurn=[...state.burn],startSeal=state.seal[player],startDebt=state.debt[player],waiting=state.prediction[other],events=[],effects={shieldSpent:0,shieldBonus:0,shieldGranted:0,retreatReduced:0,drainBasis:0,drainPotential:0,coolingApplied:[false,false],coolingConsumed:[false,false],healing:0,delay:0,ownRetreatAdded:0,burnDamage:[0,0],burnSkipped:false,deferred:[0,0],settled:[0,0],cancelled:[0,0],deathDamage:[0,0],deathTriggered:[false,false],reviveTriggered:[false,false],reviveHealing:[0,0],reflectTriggered:[false,false],reflectBasis:[0,0],reflectRaw:[0,0],reflectBlocked:[0,0],reflectDamage:[0,0],directEnded:false};
   const label=p=>CARD[state.cards[p]].name;let text='',breakdown=null;
@@ -210,6 +216,16 @@ export function resolveCombatAction(battle,player,action){
     if(action.type==='attack'&&CARD[battle.cards[player]].skills[action.skill].effect==='declare-hand'&&Object.hasOwn(RPS_HAND_NAMES,action.declaredHand)){
       state.declaredHand[player]=action.declaredHand;
       events.push(`${label(player)}公开宣告${RPS_HAND_NAMES[action.declaredHand]}`);
+    }
+    if(action.type==='attack'&&CARD[battle.cards[player]].skills[action.skill].effect==='evolve-root'){
+      const instance=evolutionCandidates(battle,player).find(c=>c.id===action.evolutionId);
+      if(!instance)throw new Error('请指定可用的根冠鹿实例');
+      const before=state.hp[player],from=state.cards[player];
+      state.cards[player]='genguan';state.instances=[...(state.instances??[null,null])];state.instances[player]={...instance};
+      state.hp[player]=Math.min(130,before+50);state.remaining[player]=Math.min(5,state.remaining[player]+2);
+      state.root[player]=2;state.evolved[player]=true;
+      effects.evolved={player,from,to:'genguan',instanceId:instance.id,growth:state.hp[player]-before};
+      events.push(`芽角鹿进化为根冠鹿，成长扩容HP ${before} → ${state.hp[player]}（最大130，非治疗），剩余撤退${state.remaining[player]}，获得2次根劲；战败只失去投入的根冠鹿`);
     }
     return outcome();
   }
@@ -338,9 +354,9 @@ export function previewSkill(battle,player,skillIndex,die=null){
     const outcomes=[1,2,3,4,5,6].map(n=>previewSkill(battle,player,skillIndex,n));
     return {random:true,outcomes,minDamage:Math.min(...outcomes.map(r=>r.damage)),maxDamage:Math.max(...outcomes.map(r=>r.damage))};
   }
-  const other=1-player,skill=CARD[battle.cards[player]].skills[skillIndex],r=resolveCombatAction(battleForViewer(battle,player),player,{type:'attack',skill:skillIndex,...(die===null?{}:{die})});
+  const other=1-player,skill=CARD[battle.cards[player]].skills[skillIndex],r=resolveCombatAction(battleForViewer(battle,player),player,{type:'attack',skill:skillIndex,...(die===null?{}:{die}),...(skill.effect==='evolve-root'?{evolutionId:evolutionCandidates(battle,player)[0]?.id}:{})});
   const directLethal=r.breakdown.directLethal;
-  return {ownShield:r.state.shield[player],shieldSpent:r.effects.shieldSpent,shieldBonus:r.effects.shieldBonus,shieldGranted:r.effects.shieldGranted,retreatReduced:r.effects.retreatReduced,drainBasis:r.effects.drainBasis,drainPotential:r.effects.drainPotential,cooling:r.state.cooling,coolingApplied:r.effects.coolingApplied,coolingConsumed:r.effects.coolingConsumed,reflectTriggered:r.effects.reflectTriggered,reflectBasis:r.effects.reflectBasis,reflectRaw:r.effects.reflectRaw,reflectBlocked:r.effects.reflectBlocked,reflectDamage:r.effects.reflectDamage,reviveTriggered:r.effects.reviveTriggered,reviveHealing:r.effects.reviveHealing,transformed:r.effects.transformed??null,deferred:r.effects.deferred,settled:r.effects.settled,cancelled:r.effects.cancelled,deathDamage:r.effects.deathDamage,deathTriggered:r.effects.deathTriggered,damage:r.breakdown.damage,healing:r.effects.healing,delay:r.effects.delay,targetHp:r.state.hp[other],ownHp:r.state.hp[player],targetRetreat:r.state.remaining[other],ownRetreat:r.state.remaining[player],ownRetreatAdded:r.effects.ownRetreatAdded,burnDamage:r.effects.burnDamage,burnSkipped:r.effects.burnSkipped,selfDefeat:r.finished&&r.winner===other,draw:r.finished&&r.winner===null,lethal:r.finished&&r.winner===player,statusChanges:r.feedback.filter(cue=>cue.kind==='status'),effectSkipped:r.effects.directEnded&&['declare-hand','leaf-shield','drain','overload','revive-ward','heal','delay','charge','shield','burn','mark','weaken','root','seal','wind','predict','twin-shift','death-ward','reflect-ward'].includes(skill.effect),events:r.events,breakdown:r.breakdown};
+  return {evolved:r.effects.evolved??null,ownShield:r.state.shield[player],shieldSpent:r.effects.shieldSpent,shieldBonus:r.effects.shieldBonus,shieldGranted:r.effects.shieldGranted,retreatReduced:r.effects.retreatReduced,drainBasis:r.effects.drainBasis,drainPotential:r.effects.drainPotential,cooling:r.state.cooling,coolingApplied:r.effects.coolingApplied,coolingConsumed:r.effects.coolingConsumed,reflectTriggered:r.effects.reflectTriggered,reflectBasis:r.effects.reflectBasis,reflectRaw:r.effects.reflectRaw,reflectBlocked:r.effects.reflectBlocked,reflectDamage:r.effects.reflectDamage,reviveTriggered:r.effects.reviveTriggered,reviveHealing:r.effects.reviveHealing,transformed:r.effects.transformed??null,deferred:r.effects.deferred,settled:r.effects.settled,cancelled:r.effects.cancelled,deathDamage:r.effects.deathDamage,deathTriggered:r.effects.deathTriggered,damage:r.breakdown.damage,healing:r.effects.healing,delay:r.effects.delay,targetHp:r.state.hp[other],ownHp:r.state.hp[player],targetRetreat:r.state.remaining[other],ownRetreat:r.state.remaining[player],ownRetreatAdded:r.effects.ownRetreatAdded,burnDamage:r.effects.burnDamage,burnSkipped:r.effects.burnSkipped,selfDefeat:r.finished&&r.winner===other,draw:r.finished&&r.winner===null,lethal:r.finished&&r.winner===player,statusChanges:r.feedback.filter(cue=>cue.kind==='status'),effectSkipped:r.effects.directEnded&&['evolve-root','declare-hand','leaf-shield','drain','overload','revive-ward','heal','delay','charge','shield','burn','mark','weaken','root','seal','wind','predict','twin-shift','death-ward','reflect-ward'].includes(skill.effect),events:r.events,breakdown:r.breakdown};
 }
 
 export function combatOutcomes(battle,player,action){
