@@ -1,6 +1,6 @@
 import { CARDS, CARD } from './data.js';
 import { esc, btn } from './ui.js';
-import { normalizeSupply, EXCHANGE_COST, RECYCLE_VALUE, SHARD_WEIGHTS } from './supply.js';
+import { normalizeSupply, EXCHANGE_COST, RECYCLE_VALUE, SHARD_WEIGHTS, recycleGroups } from './supply.js';
 
 function thumbnail(c){return `<button class="supply-thumb" data-action="zoom" data-card="${c.id}" aria-label="查看${c.name}完整卡面"><img src="${c.art}" alt="${c.name}完整卡面" loading="lazy" width="1024" height="1536"></button>`;}
 export function renderSupplyReveal({phase,index,total,reward}){
@@ -16,7 +16,7 @@ export function renderSupplyReveal({phase,index,total,reward}){
     ${btn('跳过动画，查看全部结果','supply-skip','ghost small','autofocus')}
   </div>`;
 }
-export function renderSupply(store,{tab='draw',tier='全部',selected=[],keep=1,busy=false,pending=false,animate=false}={}){
+export function renderSupply(store,{tab='draw',tier='全部',selected=[],keep=1,busy=false,pending=false,animate=false,batch=false}={}){
   const owned=store.players[0].cards,s=normalizeSupply(store.supply,owned),blocked=store.match?.status==='active';
   const disabled=blocked||pending||busy?'disabled':'';
   const counts=new Map(CARDS.map(c=>[c.id,owned.filter(i=>i.cardId===c.id).length]));
@@ -33,8 +33,18 @@ export function renderSupply(store,{tab='draw',tier='全部',selected=[],keep=1,
   }else if(tab==='exchange'){
     body=`<section class="panel"><h2>选择你需要的谱印</h2><p>低阶30片 · 中阶60片 · 高阶100片。每次兑换一张独立副本，重复兑换价格不变。</p>${tierFilters}<div class="supply-card-grid">${CARDS.filter(c=>tier==='全部'||c.tier===tier).map(c=>`<article class="supply-card-row">${thumbnail(c)}<div><h3>${c.name}</h3><p>${c.tier} · ${c.element}属性 · 持有 ${counts.get(c.id)} 张</p><strong>${EXCHANGE_COST[c.tier]} 片残页</strong>${btn('兑换','supply-exchange','small',`data-card="${c.id}" aria-label="兑换${c.name}" ${disabled||s.shards<EXCHANGE_COST[c.tier]?'disabled':''}`)}</div></article>`).join('')}</div></section>`;
   }else{
+    const groups=recycleGroups(store);
     const amount=selected.reduce((sum,id)=>{const i=owned.find(i=>i.id===id);return sum+(i?RECYCLE_VALUE[CARD[i.cardId].tier]:0);},0);
-    body=`<section class="panel"><h2>回收不再需要的谱印</h2><p>低阶返还6片 · 中阶12片 · 高阶20片。回收会销毁选中的实际副本，请保留需要出战或配套进化的卡牌。</p><div class="supply-recycle-tools"><label>批量选择时每种保留 <select data-action="supply-keep" aria-label="每种保留数量">${[1,2,3,4,5].map(n=>`<option value="${n}" ${keep===n?'selected':''}>${n} 张</option>`).join('')}</select></label>${btn('选择多余副本','supply-duplicates','ghost small',disabled)}${btn('清空选择','supply-clear','ghost small',disabled)}</div><div class="supply-recycle-summary" role="status">已选 ${selected.length} 张 · 可获得 ${amount} 片残页 ${btn('预览回收','supply-recycle','danger small',`${disabled||!selected.length?'disabled':''}`)}</div>${tierFilters}<div class="supply-card-grid">${owned.filter(i=>tier==='全部'||CARD[i.cardId].tier===tier).map((i)=>{const c=CARD[i.cardId],locked=s.locked.includes(i.id),picked=selected.includes(i.id);return `<article class="supply-card-row ${picked?'supply-selected':''}">${thumbnail(c)}<div><h3>${c.name}</h3><p>${c.tier} · 同种持有 ${counts.get(c.id)} 张</p><small>副本 ${esc(i.id.slice(-8))} · 回收 ${RECYCLE_VALUE[c.tier]} 片</small><div class="toolbar">${btn(locked?'已锁定':picked?'取消选择':'选择回收','supply-pick',picked?'small':'ghost small',`data-instance="${esc(i.id)}" aria-label="${picked?'取消回收':'选择回收'}${c.name}副本${esc(i.id)}" aria-pressed="${picked}" ${disabled||locked?'disabled':''}`)}${btn(locked?'解锁':'锁定','supply-lock','ghost small',`data-instance="${esc(i.id)}" aria-label="${locked?'解锁':'锁定'}${c.name}副本${esc(i.id)}" ${disabled}`)}</div></div></article>`;}).join('')}</div>${!owned.length?'<p class="empty">当前没有持有谱印。可前往抽取补给。</p>':''}</section>`;
+    body=`<section class="panel"><h2>回收不再需要的谱印</h2><p>低阶返还6片 · 中阶12片 · 高阶20片。锁定的卡牌不会被回收，确认前请保留需要出战或配套进化的卡牌。</p>
+    <label class="supply-batch-toggle"><input type="checkbox" data-action="supply-batch" aria-label="批量回收" ${batch?'checked':''} ${disabled}>批量回收</label>
+    ${batch?`<div class="supply-recycle-tools"><label>每种保留 <select data-action="supply-keep" aria-label="每种保留数量" ${disabled}>${[1,2,3,4,5].map(n=>`<option value="${n}" ${keep===n?'selected':''}>${n} 张</option>`).join('')}</select></label>${btn('选择多余卡牌','supply-duplicates','ghost small',disabled)}${btn('清空选择','supply-clear','ghost small',disabled)}</div><div class="supply-recycle-summary" role="status">已选 ${selected.length} 张 · 可获得 ${amount} 片残页 ${btn('预览回收','supply-recycle','danger small',`${disabled||!selected.length?'disabled':''}`)}</div>`:'<p class="subtle">用加减键选择单种异兽的回收数量，再点击对应的回收按钮。</p>'}
+    ${tierFilters}<div class="supply-card-grid">${groups.filter(g=>tier==='全部'||CARD[g.cardId].tier===tier).map(g=>{
+      const c=CARD[g.cardId],quantity=g.unlocked.filter(i=>selected.includes(i.id)).length,surplus=Math.min(g.unlocked.length,Math.max(0,g.total-keep));
+      return `<article class="supply-card-row ${quantity?'supply-selected':''}" data-recycle-card="${c.id}">${thumbnail(c)}<div><h3>${c.name}</h3><p>${c.tier} · 持有 ${g.total} 张 · 已锁定 ${g.locked} 张</p><small>可回收 ${g.unlocked.length} 张 · 每张 ${RECYCLE_VALUE[c.tier]} 片残页</small>
+      ${batch?`<label class="supply-batch-choice"><input type="checkbox" data-action="supply-species-pick" data-card="${c.id}" aria-label="选择回收${c.name}多余卡牌" ${quantity?'checked':''} ${disabled||!surplus?'disabled':''}>回收多余 ${surplus} 张</label>`:`<div class="supply-quantity" role="group" aria-label="${c.name}回收数量">${btn('−','supply-quantity','ghost small',`data-card="${c.id}" data-delta="-1" aria-label="减少${c.name}回收数量" ${disabled||quantity===0?'disabled':''}`)}<output aria-label="${c.name}已选回收数量">${quantity}</output>${btn('＋','supply-quantity','ghost small',`data-card="${c.id}" data-delta="1" aria-label="增加${c.name}回收数量" ${disabled||quantity>=g.unlocked.length?'disabled':''}`)}</div>${btn(`回收 ${quantity} 张 · ${quantity*RECYCLE_VALUE[c.tier]} 片`,'supply-recycle','danger small',`data-card="${c.id}" aria-label="回收${c.name}" ${disabled||!quantity?'disabled':''}`)}`}
+      <details class="supply-lock-tools"><summary>锁定保护 · ${g.locked} 张</summary><div class="toolbar">${btn('锁定一张','supply-species-lock','ghost small',`data-card="${c.id}" data-delta="1" aria-label="锁定一张${c.name}" ${disabled||!g.unlocked.length?'disabled':''}`)}${btn('解锁一张','supply-species-lock','ghost small',`data-card="${c.id}" data-delta="-1" aria-label="解锁一张${c.name}" ${disabled||!g.locked?'disabled':''}`)}</div></details>
+      </div></article>`;
+    }).join('')}</div>${!owned.length?'<p class="empty">当前没有持有谱印。可前往抽取补给。</p>':''}</section>`;
   }
   return `<main class="wrap supply-page">${heading}${tabs}${warning}${pendingNote}${body}</main>`;
 }

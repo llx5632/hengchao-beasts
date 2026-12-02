@@ -53,9 +53,11 @@ test('批量回收保留副本、锁定保护、取消及确认后同步残页',
   const value=session(),c=CARDS.find(c=>c.tier==='低阶');
   value.players[0].cards.push({id:'supply-extra-one',cardId:c.id},{id:'supply-extra-two',cardId:c.id});
   await openSession(page,value);await enter(page);await tab(page,'谱印回收');
-  await page.getByRole('button',{name:`锁定${c.name}副本supply-extra-two`,exact:true}).click();
-  await expect(page.getByRole('button',{name:`选择回收${c.name}副本supply-extra-two`,exact:true})).toBeDisabled();
-  await page.getByRole('button',{name:'选择多余副本',exact:true}).click();
+  const protectedId=value.players[0].cards.find(i=>i.cardId===c.id).id;
+  const row=page.locator(`[data-recycle-card="${c.id}"]`);await row.locator('summary').click();
+  await page.getByRole('button',{name:`锁定一张${c.name}`,exact:true}).click();
+  await page.getByRole('checkbox',{name:'批量回收',exact:true}).check();
+  await page.getByRole('button',{name:'选择多余卡牌',exact:true}).click();
   await expect(page.locator('.supply-recycle-summary')).toContainText('已选 2 张');
   await page.getByRole('button',{name:'预览回收',exact:true}).click();
   await expect(page.locator('#dialog')).toContainText('12 片');
@@ -65,16 +67,16 @@ test('批量回收保留副本、锁定保护、取消及确认后同步残页',
   await page.getByRole('button',{name:'确认销毁并回收',exact:true}).click();
   await expect(balance(page)).toHaveText('12');
   const next=await saved(page);expect(next.players[0].cards.length).toBe(value.players[0].cards.length-2);
-  expect(next.players[0].cards.some(i=>i.id==='supply-extra-two')).toBe(true);
+  expect(next.players[0].cards.some(i=>i.id===protectedId)).toBe(true);
   await page.reload();await enter(page);await tab(page,'谱印回收');
-  await expect(page.getByRole('button',{name:`解锁${c.name}副本supply-extra-two`,exact:true})).toBeVisible();
+  await expect(page.locator(`[data-recycle-card="${c.id}"]`)).toContainText('已锁定 1 张');
   await page.screenshot({path:info.outputPath('supply-recycle.png')});await noOverflow(page);
 });
 test('回收最后副本、不足五张与进化配套明确提醒，收录记录保留',async({page})=>{
   const value=session();value.players[0].cards=value.players[0].cards.filter(i=>i.cardId==='yajiaolu');
-  const id=value.players[0].cards[0].id;await openSession(page,value);await enter(page);await tab(page,'谱印回收');
-  await page.getByRole('button',{name:`选择回收芽角鹿副本${id}`,exact:true}).click();
-  await page.getByRole('button',{name:'预览回收',exact:true}).click();
+  await openSession(page,value);await enter(page);await tab(page,'谱印回收');
+  await page.getByRole('button',{name:'增加芽角鹿回收数量',exact:true}).click();
+  await page.getByRole('button',{name:'回收芽角鹿',exact:true}).click();
   await expect(page.locator('#dialog')).toContainText('最后副本');await expect(page.locator('#dialog')).toContainText('不足五张');await expect(page.locator('#dialog')).toContainText('进化配套');
   await page.getByRole('button',{name:'确认销毁并回收',exact:true}).click();
   expect((await saved(page)).players[0].cards.length).toBe(0);

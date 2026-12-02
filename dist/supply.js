@@ -82,6 +82,24 @@ export function toggleSupplyLock(session,id){
   const locks=new Set(next.supply.locked);if(locks.has(id))locks.delete(id);else locks.add(id);
   next.supply.locked=[...locks];return next;
 }
+export function recycleGroups(session){
+  const owned=session.players[0].cards,locks=new Set(normalizeSupply(session.supply,owned).locked);
+  return CARDS.map(c=>{
+    const instances=owned.filter(i=>i.cardId===c.id),unlocked=instances.filter(i=>!locks.has(i.id));
+    return {cardId:c.id,total:instances.length,locked:instances.length-unlocked.length,unlocked};
+  }).filter(g=>g.total);
+}
+export function selectRecycleCount(session,cardId,count){
+  editable(session);
+  const group=recycleGroups(session).find(g=>g.cardId===cardId);
+  if(!group||!Number.isSafeInteger(count)||count<0||count>group.unlocked.length)throw new Error('回收数量超出可回收范围。');
+  return group.unlocked.slice(0,count).map(i=>i.id);
+}
+export function selectRecycleSurplus(session,keep=1,cardId=null){
+  editable(session);
+  if(!Number.isSafeInteger(keep)||keep<1)throw new Error('每种至少保留一张。');
+  return recycleGroups(session).filter(g=>cardId===null||g.cardId===cardId).flatMap(g=>g.unlocked.slice(0,Math.min(g.unlocked.length,Math.max(0,g.total-keep))).map(i=>i.id));
+}
 export function recycleQuote(session,ids){
   editable(session);
   if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)throw new Error('请选择有效且不重复的卡牌副本。');

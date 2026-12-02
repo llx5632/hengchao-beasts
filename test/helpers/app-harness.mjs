@@ -64,6 +64,7 @@ export function appHarness(saved=null) {
     elapse(ms){clock+=ms;},fireTimer(delay){const entry=[...timers.entries()].find(([,t])=>t.delay===delay);if(!entry)throw new Error('Missing timer '+delay);timers.delete(entry[0]);entry[1].callback();},
     blockStorage(value=true){blocked=value;},
     click(action,extra={}){listeners.click({target:{closest:()=>({dataset:{action,...extra}})}});},
+    change(action,{value,checked}={}){listeners.change({target:{dataset:{action},value,checked}});},
     toggle(selector,open){const target=nodes.get(selector);if(!target)throw new Error(`Missing ${selector}`);target.open=open;listeners.toggle({target});return target;},
     visibility(hidden){document.hidden=hidden;listeners.visibilitychange();}
   };

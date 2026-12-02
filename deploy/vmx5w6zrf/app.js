@@ -15,7 +15,7 @@ import { renderTutorial } from './tutorial-ui.js';
 import { EASTER_EGG_MESSAGES, FIREWORKS_DURATION, unlockEasterEgg, nextEasterEgg, fireworksMarkup } from './easter-egg.js';
 import { createMusicPlayer } from './music.js';
 import { createFeedbackPlayer, matchFeedback, pointResultDelay, POINT_RESULT_PULSE_MS } from './feedback.js';
-import { drawSupply, drawTutorialSupply, exchangeCard, toggleSupplyLock, recycleQuote, recycleCards, normalizeSupply, EXCHANGE_COST } from './supply.js';
+import { drawSupply, drawTutorialSupply, exchangeCard, toggleSupplyLock, recycleQuote, recycleCards, normalizeSupply, EXCHANGE_COST, recycleGroups, selectRecycleCount, selectRecycleSurplus } from './supply.js';
 import { renderSupply, renderSupplyReveal } from './supply-view.js';
 import { createSupplyPresentation } from './supply-presentation.js';
 
@@ -36,7 +36,7 @@ let pointPresentation=null;
 let storageFailed=false,readingOpen={log:false,lineup:false};
 let eggTimer=null,eggAdvanceAt=0;
 let supplyTab='draw',supplyTier='全部',supplySelected=[],supplyKeep=1,supplyBusy=false,supplyPending=null,supplyAnimate=false;
-let supplyConfirm=null;
+let supplyConfirm=null,supplyBatch=false;
 let supplyPresentation=null;
 if(store.tutorial.status==='active')route='tutorial';
 const name=p => store.players[p].name;
@@ -57,7 +57,7 @@ function commitSupply(next,{reveal=false}={}){
   else toast('已保存，收藏与残页余额已更新。');
   return true;
 }
-function supplyView(){return renderSupply(store,{tab:supplyTab,tier:supplyTier,selected:supplySelected,keep:supplyKeep,busy:supplyBusy,pending:!!supplyPending,animate:supplyAnimate});}
+function supplyView(){return renderSupply(store,{tab:supplyTab,tier:supplyTier,selected:supplySelected,keep:supplyKeep,busy:supplyBusy,pending:!!supplyPending,animate:supplyAnimate,batch:supplyBatch});}
 function finishSupplyPresentation(){
   const presentation=supplyPresentation;supplyPresentation=null;
   presentation?.dispose();supplyBusy=false;
@@ -614,26 +614,35 @@ document.addEventListener('click',event=>{
         const next=exchangeCard(store,supplyConfirm.cardId);document.querySelector('#dialog').close();
         return commitSupply(next,{reveal:true});
       }
-      if(a==='supply-lock'){
-        return commitSupply(toggleSupplyLock(store,target.dataset.instance));
+      if(a==='supply-species-lock'){
+        const id=target.dataset.card,locking=Number(target.dataset.delta)>0;
+        const locks=new Set(store.supply.locked),instance=store.players[0].cards.find(i=>i.cardId===id&&locks.has(i.id)!==locking);
+        if(instance)return commitSupply(toggleSupplyLock(store,instance.id));return;
       }
-      if(a==='supply-pick'){
-        const id=target.dataset.instance;
-        if(normalizeSupply(store.supply,store.players[0].cards).locked.includes(id))return;
-        supplySelected=supplySelected.includes(id)?supplySelected.filter(i=>i!==id):[...supplySelected,id];render();return;
+      if(a==='supply-quantity'){
+        if(supplyBatch)return;
+        const id=target.dataset.card,group=recycleGroups(store).find(g=>g.cardId===id);if(!group)return;
+        const quantity=group.unlocked.filter(i=>supplySelected.includes(i.id)).length+Number(target.dataset.delta);
+        const ids=selectRecycleCount(store,id,quantity);
+        supplySelected=[...supplySelected.filter(instance=>!group.unlocked.some(i=>i.id===instance)),...ids];render();
+        const control=document.querySelector(`[data-action="supply-quantity"][data-card="${id}"][data-delta="${quantity===0?'1':quantity===group.unlocked.length?'-1':target.dataset.delta}"]`);control?.focus({preventScroll:true});return;
+      }
+      if(a==='supply-species-pick'){
+        if(!supplyBatch)return;
+        const id=target.dataset.card,group=recycleGroups(store).find(g=>g.cardId===id);if(!group)return;
+        const picked=group.unlocked.some(i=>supplySelected.includes(i.id));
+        supplySelected=[...supplySelected.filter(instance=>!group.unlocked.some(i=>i.id===instance)),...(picked?[]:selectRecycleSurplus(store,supplyKeep,id))];render();return;
       }
       if(a==='supply-clear'){supplySelected=[];render();return;}
       if(a==='supply-duplicates'){
-        const locks=new Set(store.supply.locked),groups=new Map();
-        for(const i of store.players[0].cards){if(!groups.has(i.cardId))groups.set(i.cardId,[]);groups.get(i.cardId).push(i);}
-        supplySelected=[...groups.values()].flatMap(items=>{
-          let reserved=items.filter(i=>locks.has(i.id)).length;
-          return items.filter(i=>!locks.has(i.id)).filter(()=>reserved++>=supplyKeep);
-        }).map(i=>i.id);render();return;
+        if(!supplyBatch)return;
+        supplySelected=selectRecycleSurplus(store,supplyKeep);render();return;
       }
       if(a==='supply-recycle'){
-        const q=recycleQuote(store,supplySelected);supplyConfirm={kind:'recycle',ids:[...supplySelected]};
-        modal('确认回收这些谱印？',`<p>将销毁 ${q.cards.length} 张实际副本，获得 <b>${q.amount} 片</b>通用残页。此操作不可撤销。</p><ul>${q.cards.map(i=>`<li>${CARD[i.cardId].name} · 副本 ${esc(i.id.slice(-8))}</li>`).join('')}</ul>${q.lastSpecies.length?`<p><b>将失去以下异兽的最后副本：</b>${q.lastSpecies.map(id=>CARD[id].name).join('、')}。图鉴发现记录仍保留。</p>`:''}${q.remaining<5?'<p><b>回收后不足五张，将无法参加拼点。</b></p>':''}${q.evolutionAffected?'<p>包含芽角鹿或根冠鹿，请确认是否影响持卡进化配套。</p>':''}`,'supply-confirm-recycle','确认销毁并回收');return;
+        const ids=supplyBatch?supplySelected:supplySelected.filter(id=>store.players[0].cards.some(i=>i.id===id&&i.cardId===target.dataset.card));
+        const q=recycleQuote(store,ids);supplyConfirm={kind:'recycle',ids:[...ids]};
+        const amounts=new Map();for(const i of q.cards)amounts.set(i.cardId,(amounts.get(i.cardId)??0)+1);
+        modal('确认回收这些谱印？',`<p>将销毁 ${q.cards.length} 张卡牌，获得 <b>${q.amount} 片</b>通用残页。此操作不可撤销。</p><ul>${[...amounts].map(([id,count])=>`<li>${CARD[id].name} × ${count} 张</li>`).join('')}</ul>${q.lastSpecies.length?`<p><b>将失去以下异兽的最后副本：</b>${q.lastSpecies.map(id=>CARD[id].name).join('、')}。图鉴发现记录仍保留。</p>`:''}${q.remaining<5?'<p><b>回收后不足五张，将无法参加拼点。</b></p>':''}${q.evolutionAffected?'<p>包含芽角鹿或根冠鹿，请确认是否影响持卡进化配套。</p>':''}`,'supply-confirm-recycle','确认销毁并回收');return;
       }
       if(a==='supply-confirm-recycle'){
         if(supplyConfirm?.kind!=='recycle')return;
@@ -788,7 +797,12 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('change',event=>{
   const target=event.target;
-  if(target.dataset.action==='supply-keep'){supplyKeep=Math.max(1,Math.min(5,Number(target.value)||1));supplySelected=[];render();return;}
+  if(['supply-keep','supply-batch'].includes(target.dataset.action)){
+    if(supplyPending||supplyBusy||store.match?.status==='active'){render();return;}
+    if(target.dataset.action==='supply-batch')supplyBatch=target.checked;
+    else if(supplyBatch)supplyKeep=Math.max(1,Math.min(5,Number(target.value)||1));
+    supplySelected=[];render();return;
+  }
   if(store.match?.phase!=='select')return;
   if(target.dataset.action==='selection-sort'){
     selectionSort=SELECTION_SORTS.some(o=>o.id===target.value)?target.value:'default';render();document.querySelector('#selection-sort')?.focus({preventScroll:true});
