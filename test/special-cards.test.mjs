@@ -9,7 +9,7 @@ const battle=(a,b)=>({cards:[a,b],hp:[CARD[a].hp,CARD[b].hp],remaining:[CARD[a].
 const hit=(b,p,skill)=>act(b,p,{type:'attack',skill});
 
 test('四卡字段、卡面映射及拼点基础值保持分离',()=>{
-  assert.equal(CARDS.length,35);
+  assert.deepEqual(CARDS.map(c=>c.id).sort(),Object.keys(CARD).sort());
   for(const [id,base] of [['xianbei',35],['dielin',40],['jinzong',45],['mingnang',40]]){
     assert.equal(CARD[id].skills.length,2);assert.equal(METRICS[3].read(CARD[id]),base);assert.match(CARD[id].art,/^当前卡面\//);
     assert(!skillText(CARD[id].skills[0]).includes('undefined'));
@@ -49,7 +49,7 @@ test('先算增伤再减护盾再限制实际扣血，击败、撤退、投降�
   b=battle('xianbei','jinzong');b.charge=[true,false];b.remaining[0]=1;r=act(b,0,{type:'retreat'});assert.equal(r.finished,true);assert.deepEqual(r.state.charge,[false,false]);
 });
 test('老存档一次性补发，保留既有卡牌及对局队列，刷新不重发也不恢复已失去的新卡',()=>{
-  const s=freshSession();delete s.specialCardsGranted;s.players.forEach(p=>p.cards=p.cards.slice(0,15));
+  const s=freshSession({laboratory:true});delete s.specialCardsGranted;s.players.forEach(p=>p.cards=p.cards.slice(0,15));
   s.players[0].cards.splice(0,1);s.match=createLocalMatch('point',s.players);
   const before=structuredClone(s);assert(upgradeSession(s));assert.equal(s.players[0].cards.length,18);assert.equal(s.players[1].cards.length,19);
   assert.deepEqual(s.players[0].cards.slice(0,14),before.players[0].cards);assert.deepEqual(s.match.selections,before.match.selections);

@@ -7,7 +7,7 @@ import { EASTER_EGG_MESSAGES, FIREWORKS_DURATION, earnedEasterEgg, nextEasterEgg
 import { appHarness } from './helpers/app-harness.mjs';
 
 function lastBattle(){
-  const s=freshSession();s.players[1].cards=[{id:'last-ai',cardId:'genguan'}];
+  const s=freshSession({laboratory:true});s.players[1].cards=[{id:'last-ai',cardId:'genguan'}];
   s.match=createLocalMatch('battle',s.players);s.match=dispatch(s.match,{type:'select',player:1,ids:['last-ai']});
   s.match.selectionDraft=[s.players[0].cards.find(c=>c.cardId==='tanling').id];return s;
 }
@@ -47,7 +47,7 @@ test('烟花切后台暂停结束计时，返回重给展示时间，完成后�
   h.click('confirm-reset');assert.equal(h.run('store.easterEgg'),null);assert.equal(h.run('store.players[1].cards.length'),CARDS.length);
 });
 test('拼点第五小局赢光AI时触发，公共自动推进被彩蛋弹窗暂停',()=>{
-  const s=freshSession();const own=['fuchao','fuyun','genguan','jinzong','panjia'],other=['mingjing','taituan','tanling','woxu','zhiyi'];
+  const s=freshSession({laboratory:true});const own=['fuchao','fuyun','genguan','jinzong','panjia'],other=['mingjing','taituan','tanling','woxu','zhiyi'];
   s.players[0].cards=s.players[0].cards.filter(c=>own.includes(c.cardId));s.players[1].cards=s.players[1].cards.filter(c=>other.includes(c.cardId));
   let m=createLocalMatch('point',s.players);const apply=a=>m=dispatch(m,a,()=>.999999);
   for(const p of [0,1])apply({type:'select',player:p,ids:s.players[p].cards.map(c=>c.id)});
@@ -63,9 +63,9 @@ test('拼点第五小局赢光AI时触发，公共自动推进被彩蛋弹窗暂
   assert.ok(!h.delays.includes(4600));
 });
 test('AI尚有卡、无正式赢卡证据或仅教学赢卡均不误触发',()=>{
-  assert.equal(earnedEasterEgg(freshSession()),false);
-  const zero=freshSession();zero.players[1].cards=[];assert.equal(earnedEasterEgg(zero),false);assert.equal(appHarness(zero).eggDialog.open,false);
-  const h=appHarness(freshSession());h.click('tutorial-open');h.click('tutorial-begin');
+  assert.equal(earnedEasterEgg(freshSession({laboratory:true})),false);
+  const zero=freshSession({laboratory:true});zero.players[1].cards=[];assert.equal(earnedEasterEgg(zero),false);assert.equal(appHarness(zero).eggDialog.open,false);
+  const h=appHarness(freshSession({laboratory:true}));h.click('tutorial-open');h.click('tutorial-begin');
   h.click('tutorial-choose',{instance:h.run('store.tutorial.match.inventories[0][0].id')});h.click('tutorial-submit');
   assert.equal(h.run('store.tutorial.match.winner'),0);assert.equal(h.eggDialog.open,false);assert.equal(h.run('store.easterEgg'),null);
 });

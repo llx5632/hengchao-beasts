@@ -124,7 +124,7 @@ test('双生拼点四项平手后正常重比，身高和体重各自获胜，�
   }
 });
 test('老存档仅补发两张新卡一次，保留在途旧对局；丢失或转移后不重发',()=>{
-  const s=freshSession();delete s.twinCardsGranted;
+  const s=freshSession({laboratory:true});delete s.twinCardsGranted;
   s.players.forEach(p=>p.cards=p.cards.filter(c=>!['zhoulan','yelan'].includes(c.cardId)));
   s.match=createLocalMatch('battle',s.players);const before=structuredClone(s.match);
   assert(upgradeSession(s));assert.deepEqual(s.match.selections,before.selections);assert.equal(s.players[0].cards.length,CARDS.length);
@@ -140,7 +140,7 @@ for(const difficulty of ['easy','hard'])test(`${difficulty} AI能转换弥补不
   assert.equal(m.status,'finished');assert.equal(m.inventories.flat().length,3);
 });
 test('UI显示倍率、转换预览、缺少伙伴禁用与刷新后当前形态',()=>{
-  const s=freshSession();s.tutorial={version:1,status:'completed'};s.match=match();
+  const s=freshSession({laboratory:true});s.tutorial={version:1,status:'completed'};s.match=match();
   let h=appHarness(s);assert.match(h.app.innerHTML,/属性倍率0.5/);assert.match(h.app.innerHTML,/伤害后转为夜岚狐/);
   h.click('attack',{skill:'1'});assert.equal(h.run('store.match.battle.cards[0]'),'yelan');
   h=appHarness(JSON.parse(h.storage.get(SAVE_KEY)));assert.equal(h.run('store.match.battle.instances[0].id'),'own-partner');

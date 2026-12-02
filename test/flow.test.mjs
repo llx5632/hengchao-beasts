@@ -5,7 +5,7 @@ import { dispatch, expectedPlayers } from '../dist/engine.js';
 import { scheduledStep } from '../dist/flow.js';
 
 function battle(){
-  const session=freshSession();let m=createLocalMatch('battle',session.players);
+  const session=freshSession({laboratory:true});let m=createLocalMatch('battle',session.players);
   for(const p of [0,1])m=dispatch(m,{type:'select',player:p,ids:[session.players[p].cards.find(c=>c.cardId===['lujia','liejing'][p]).id]});
   return dispatch(m,{type:'advance'});
 }

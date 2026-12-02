@@ -12,7 +12,7 @@ export function newTutorial(status='welcome') {
 }
 export function normalizeTutorial(value,firstVisit=false) {
   if(value?.version===TUTORIAL_VERSION&&statuses.includes(value.status)){
-    if(['active','paused'].includes(value.status)&&(!['attribute','battle','point'].includes(value.lesson)||!value.match?.inventories||!Array.isArray(value.draft)))return newTutorial();
+    if(['active','paused'].includes(value.status)&&(!['attribute','battle','point','supply','collection'].includes(value.lesson)||(!['supply','collection'].includes(value.lesson)&&!value.match?.inventories)||!Array.isArray(value.draft)))return newTutorial();
     return value;
   }
   return newTutorial(firstVisit?'welcome':'available');
@@ -25,7 +25,7 @@ function lessonMatch(lesson) {
   return dispatch(match,{type:'select',player:1,ids:inventories[1].map(c=>c.id)});
 }
 export function beginTutorialLesson(state,lesson='attribute') {
-  return {...newTutorial('active'),lesson,match:lessonMatch(lesson)};
+  return {...newTutorial('active'),lesson,match:['supply','collection'].includes(lesson)?null:lessonMatch(lesson)};
 }
 export function tutorialRps(state) {
   return {human:'rock',ai:state.turn===1?'paper':'scissors'};
@@ -54,6 +54,15 @@ export function tutorialAction(state,action) {
   if(next.summary){
     check(action.type==='explore','教学已结束，请选择开始自由探索。');
     return {...next,status:'completed'};
+  }
+  if(next.lesson==='supply'){
+    check(action.type==='supply-done'&&action.completedSteps===3,'请先完成单抽及两次十连教学。');
+    return beginTutorialLesson(next,'collection');
+  }
+  if(next.lesson==='collection'){
+    if(action.type==='collection-open')return {...next,collectionOpened:true};
+    check(action.type==='collection-done'&&next.collectionOpened,'请先打开并查看自己的收藏。');
+    return {...next,summary:true};
   }
   const apply=a=>{next.match=dispatch(next.match,a,stableShuffle);};
   if(action.type==='choose'){
@@ -94,7 +103,7 @@ export function tutorialAction(state,action) {
       if(next.lesson==='attribute')return beginTutorialLesson(next,'battle');
       if(next.lesson==='battle')return beginTutorialLesson(next,'point');
       check(next.practiceDone,'请先完成一次自主判断练习。');
-      return {...next,summary:true};
+      return beginTutorialLesson(next,'supply');
     }
     if(m.phase==='battle-action'&&m.battle.actor===1){
       check(next.turn===1,'教学行动顺序不匹配。');
@@ -106,14 +115,14 @@ export function tutorialAction(state,action) {
   }else if(action.type==='complete'){
     check(next.lesson==='point'&&(m.phase==='round-result'&&m.round>0||m.status==='finished'),'请先完成拼点的强弱项练习。');
     check(next.practiceDone,'请先完成一次自主判断练习。');
-    next.summary=true;
+    return beginTutorialLesson(next,'supply');
   }else throw new Error('未知教学操作。');
   return next;
 }
 
 export function tutorialGuidance(state) {
   const m=state.match;
-  if(state.summary)return {title:'教学结束，现在可以自由探索了',text:'你已学会观察属性、争取行动权、进攻与撤退，也尝试过用自己的强项参与拼点。接下来，自由探索衡潮群岛，认识更多异兽，用自己的判断开启第一场正式对局吧。'};
+  if(state.summary)return {title:'教学结束，现在可以自由探索了',text:'你已学会属性克制、进攻撤退、拼点强弱项，以及单抽和十连补给。抽卡教学获得的卡牌与残页已加入正式收藏。接下来，用自己的判断开启第一场正式对局吧。'};
   if(!m)return {title:'欢迎来到衡潮群岛',text:'从一次属性克制的交锋开始，认识你的第一张谱印。'};
   if(state.lesson==='attribute')return m.phase==='select'?{
     title:'第一场 · 选择炭铃',text:'先点击炭铃，再封存出战。这只低阶火属性异兽，将迎战高阶草属性的根冠鹿。观察它们的属性，而不只看HP与阶位。',
@@ -145,7 +154,7 @@ export function tutorialGuidance(state) {
     const r=m.rounds.at(-1),metric=r.comparison?METRICS[r.comparison.metric].name:null;
     if(state.pointExercise){
       const c=r.comparison;
-      return {title:r.winner===0?'你自己找到了优势':'这次没有发挥优势，看看原因',text:c?`你出${c.numbers[0]}，AI出${c.numbers[1]}，相加为${c.sum}，对应${metric}；你的数值${c.values[0]}，对方${c.values[1]}。${r.winner===0?'你用强项赢下了这次练习。':'这次比较的项目对方更强，所以本小局失利；回看双方数值，找找哪一项自己更大。'}正式对局中对方秘密出点，策略只能提高机会，不能保证比较到优势项。你可以重试，也可以选择教学结束；想多练习还可以继续剩余小局。`:'同种卡直接跳过，双方保留；本次仍计入五小局进度。'};
+      return {title:r.winner===0?'你自己找到了优势':'这次没有发挥优势，看看原因',text:c?`你出${c.numbers[0]}，AI出${c.numbers[1]}，相加为${c.sum}，对应${metric}；你的数值${c.values[0]}，对方${c.values[1]}。${r.winner===0?'你用强项赢下了这次练习。':'这次比较的项目对方更强，所以本小局失利；回看双方数值，找找哪一项自己更大。'}正式对局中对方秘密出点，策略只能提高机会，不能保证比较到优势项。你可以重试，也可以进入抽卡教学；想多练习还可以继续剩余小局。`:'同种卡直接跳过，双方保留；本次仍计入五小局进度。'};
     }
     return {title:m.round===1?'比较强项，赢下一张谱印':'本小局已经结算',text:m.round===1?'这次比较最高基础伤害：炭铃45，对方35，你获胜。用自己的强项对抗对方弱项，而不只挑HP或体型大的一张。正式对局胜者拿走败方当前卡；接下来再用这组公开谱印自己判断一次，不再提示该出几。':r.kind==='same'?'同种卡直接跳过，双方保留；本次仍计入五小局进度。':`本次比较${metric}，数值更大者获胜。接下来进入一次自主判断练习。`};
   }

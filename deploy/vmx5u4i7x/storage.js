@@ -4,6 +4,7 @@ import { normalizePresets } from './roster.js';
 import { normalizeTutorial } from './tutorial.js';
 import { normalizeEasterEgg } from './easter-egg.js';
 import { normalizeVolume, DEFAULT_MUSIC_VOLUME, DEFAULT_EFFECTS_VOLUME } from './audio-settings.js';
+import { normalizeSupply } from './supply.js';
 
 const resolveStorage=storage=>typeof storage==='function'?storage():storage;
 
@@ -21,6 +22,7 @@ export function loadSession(storage){
   store.effectsVolume=normalizeVolume(store.effectsVolume,DEFAULT_EFFECTS_VOLUME);
   store.lineupPresets=normalizePresets(store.lineupPresets);
   store.selectionDrafts=store.selectionDrafts&&typeof store.selectionDrafts==='object'&&!Array.isArray(store.selectionDrafts)?store.selectionDrafts:{};
+  store.supply=normalizeSupply(store.supply,store.players[0].cards);
   store.tutorial=normalizeTutorial(store.tutorial,!hadSavedSession);
   store.easterEgg=normalizeEasterEgg(store.easterEgg);
   if(store.match)store.match.difficulty=normalizeDifficulty(store.match.difficulty);

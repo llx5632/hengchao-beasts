@@ -20,6 +20,8 @@ function pointWin(){
   s=act(s,'point',{value:0});s=act(s,'next');return act(s,'point',{value:3});
 }
 function practice(value=3){return act(act(pointWin(),'practice'),'point',{value});}
+function finishTraining(s){return act(act(act(s,'supply-done',{completedSteps:3}),'collection-open'),'collection-done');}
+function finishExtraUI(h){for(let step=0;step<3;step++){h.click('tutorial-supply-draw',{step:String(step)});h.click('supply-skip');}h.click('tutorial-supply-done');h.click('tutorial-collection-open');h.click('tutorial-collection-done');}
 
 test('首场炭铃凭火克草击败高阶根冠鹿，真实引擎结算一次',()=>{
   const s=attribute();assert.equal(s.match.winner,0);assert.equal(s.match.status,'finished');
@@ -63,7 +65,7 @@ test('可选择继续练完五小局，教学仍走真实胜负与收藏实例�
     }else s=act(s,'next');
   }
   assert.equal(s.match.status,'finished');assert.equal(s.match.round,5);
-  assert.deepEqual(s.match.inventories.flat().map(c=>c.id).sort(),ids);assert.equal(act(act(s,'complete'),'explore').status,'completed');
+  assert.deepEqual(s.match.inventories.flat().map(c=>c.id).sort(),ids);assert.equal(act(finishTraining(act(s,'complete')),'explore').status,'completed');
 });
 test('首次无存档显示欢迎，跳过后刷新不再自动弹出；已有玩家不被打断',()=>{
   const first=appHarness();assert.equal(first.dialog.open,true);assert.match(first.dialog.innerHTML,/欢迎来到衡潮群岛/);
@@ -94,8 +96,8 @@ test('UI完整教学可完成，恢复全部卡牌也保留教程完成标记',(
   assert.match(h.app.innerHTML,/撤退成功/);next();choose();h.click('tutorial-ready');h.click('tutorial-continue');
   h.click('tutorial-point',{value:'0'});assert.match(h.app.innerHTML,/亮牌后用原卡重比/);next();
   assert.match(h.app.innerHTML,/45＞35/);h.click('tutorial-point',{value:'3'});h.click('tutorial-practice');
-  h.click('tutorial-point',{value:'3'});h.click('tutorial-complete');assert.match(h.app.innerHTML,/现在可以自由探索了/);h.click('tutorial-explore');
-  assert.equal(h.run('route'),'home');assert.equal(h.run('store.tutorial.status'),'completed');assert.equal(h.run('JSON.stringify(store.players)'),players);
+  h.click('tutorial-point',{value:'3'});h.click('tutorial-complete');assert.equal(h.run('JSON.stringify(store.players)'),players);finishExtraUI(h);assert.match(h.app.innerHTML,/现在可以自由探索了/);h.click('tutorial-explore');
+  assert.equal(h.run('route'),'home');assert.equal(h.run('store.tutorial.status'),'completed');assert.equal(h.run('store.supply.draws'),21);
   h.click('confirm-reset');assert.equal(h.run('store.tutorial.status'),'completed');
 });
 test('教学保存失败保留警告与内存进度，重试后可从实际步骤恢复',()=>{
@@ -143,23 +145,23 @@ test('自主练习不预告答案，七个点数均可选；选错真实输卡�
   const retried=act(wrong,'practice');assert.equal(retried.practiceDone,false);
   const won=act(retried,'point',{value:3});assert.equal(won.match.rounds[0].winner,0);
   assert.match(tutorialGuidance(won).text,/你用强项赢下/);
-  const choices=renderTutorial(won,()=>''),summary=renderTutorial(act(won,'complete'),()=>''),next=act(won,'next');
-  assert.match(choices,/data-action="tutorial-complete"[^>]*>教学结束/);
+  const choices=renderTutorial(won,()=>''),summary=renderTutorial(finishTraining(act(won,'complete')),()=>''),next=act(won,'next');
+  assert.match(choices,/data-action="tutorial-complete"[^>]*>开始抽卡教学/);
   assert.match(choices,/data-action="tutorial-practice"/);assert.match(choices,/data-action="tutorial-next"/);
   assert.equal(next.match.phase,'between');assert.equal(act(won,'practice').match.phase,'point');
   assert.match(summary,/现在可以自由探索了/);assert.doesNotMatch(summary,/data-action="tutorial-practice"|data-action="tutorial-next"/);
 });
 
-test('自主练习和结束语刷新恢复，错选后也可查看总结并自由探索，正式存档不变',()=>{
+test('自主练习收藏隔离，新增教学奖励与结束语可刷新恢复并进入自由探索',()=>{
   const saved=freshSession();saved.tutorial=act(pointWin(),'practice');const players=JSON.stringify(saved.players);
   let h=appHarness(saved);assert.equal(h.run('route'),'tutorial');assert.match(h.app.innerHTML,/这次由你判断/);
   h.click('tutorial-point',{value:'1'});assert.match(h.app.innerHTML,/这次没有发挥优势/);
   h=appHarness(JSON.parse(h.storage.get(SAVE_KEY)));assert.equal(h.run('store.tutorial.practiceDone'),true);
-  h.click('tutorial-complete');assert.equal(h.run('store.tutorial.summary'),true);
+  h.click('tutorial-complete');assert.equal(h.run('JSON.stringify(store.players)'),players);finishExtraUI(h);assert.equal(h.run('store.tutorial.summary'),true);
   assert.equal(h.run('store.tutorial.status'),'active');assert.match(h.app.innerHTML,/现在可以自由探索了/);
   h=appHarness(JSON.parse(h.storage.get(SAVE_KEY)));assert.match(h.app.innerHTML,/全部教学已结束/);
   h.click('tutorial-explore');assert.equal(h.run('store.tutorial.status'),'completed');assert.equal(h.run('route'),'home');
-  assert.equal(h.run('JSON.stringify(store.players)'),players);assert.equal(h.run('store.match'),null);
+  assert.equal(h.run('store.supply.draws'),21);assert.equal(h.run('store.match'),null);
 });
 
 test('示范后不能跳过自主练习，附加规则只有折叠文字说明',()=>{

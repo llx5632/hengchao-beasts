@@ -1,4 +1,7 @@
 import * as storageModule from '../../dist/storage.js';
+import * as supply from '../../dist/supply.js';
+import * as supplyView from '../../dist/supply-view.js';
+import * as supplyPresentation from '../../dist/supply-presentation.js';
 import * as ui from '../../dist/ui.js';
 import * as cardView from '../../dist/card-view.js';
 import * as catalogView from '../../dist/catalog-view.js';
@@ -47,7 +50,7 @@ export function appHarness(saved=null) {
     if(selector==='.flow-controls [role="status"]')return html.includes('class="flow-controls"')?status:null;
     return nodes.get(selector)??null;
   },querySelectorAll(){return [];},addEventListener(name,handler){listeners[name]=handler;}};
-  const context=vm.createContext({...data,...engine,...session,...ai,...flow,...selection,...combat,...roster,...tutorial,...tutorialUI,...easterEgg,...storageModule,...ui,...cardView,...catalogView,
+  const context=vm.createContext({...data,...engine,...session,...ai,...flow,...selection,...combat,...roster,...tutorial,...tutorialUI,...easterEgg,...storageModule,...ui,...cardView,...catalogView,...supply,...supplyView,...supplyPresentation,
     Date:class extends Date{static now(){return clock;}},
     structuredClone,crypto,console,document,createMusicPlayer,createFeedbackPlayer,matchFeedback,pointResultDelay,POINT_RESULT_PULSE_MS,
     localStorage:{getItem:key=>storage.get(key)??null,setItem(key,value){if(blocked)throw new Error('QuotaExceededError');storage.set(key,value);}},

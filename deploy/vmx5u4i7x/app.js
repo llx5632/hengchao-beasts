@@ -15,6 +15,9 @@ import { renderTutorial } from './tutorial-ui.js';
 import { EASTER_EGG_MESSAGES, FIREWORKS_DURATION, unlockEasterEgg, nextEasterEgg, fireworksMarkup } from './easter-egg.js';
 import { createMusicPlayer } from './music.js';
 import { createFeedbackPlayer, matchFeedback, pointResultDelay, POINT_RESULT_PULSE_MS } from './feedback.js';
+import { drawSupply, drawTutorialSupply, exchangeCard, toggleSupplyLock, recycleQuote, recycleCards, normalizeSupply, EXCHANGE_COST } from './supply.js';
+import { renderSupply, renderSupplyReveal } from './supply-view.js';
+import { createSupplyPresentation } from './supply-presentation.js';
 
 const app=document.querySelector('#app');
 const fresh=freshSession;
@@ -32,11 +35,52 @@ let pointCountdown=null, countdownTimer=null;
 let pointPresentation=null;
 let storageFailed=false,readingOpen={log:false,lineup:false};
 let eggTimer=null,eggAdvanceAt=0;
+let supplyTab='draw',supplyTier='全部',supplySelected=[],supplyKeep=1,supplyBusy=false,supplyPending=null,supplyAnimate=false;
+let supplyConfirm=null;
+let supplyPresentation=null;
 if(store.tutorial.status==='active')route='tutorial';
 const name=p => store.players[p].name;
 function save(){const saved=saveSession(()=>localStorage,store);storageFailed=!saved;if(saved)diceSaveBlocked=false;else toast('存档未能写入浏览器，当前修改仅保留在本页，刷新可能丢失。');return saved;}
 function saveDraft(){store.match.selectionDraft=[...draft];store.selectionDrafts[store.match.mode]=[...draft];return save();}
 function toast(text){const el=document.querySelector('#toast');el.textContent=text;el.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.display='none',4200);}
+function commitSupply(next,{reveal=false}={}){
+  // Commit collection and wallet in one storage write, before announcing rewards.
+  const candidate={...store,players:next.players,supply:next.supply,selectionDrafts:next.selectionDrafts};
+  if(!saveSession(()=>localStorage,candidate)){
+    supplyPending={candidate,reveal};storageFailed=true;render();
+    toast('本次操作尚未保存，未更改收藏或余额。请重试保存同一结果。');return false;
+  }
+  store=candidate;supplyPending=null;storageFailed=false;supplySelected=[];supplyConfirm=null;
+  if(reveal){supplyTab='draw';supplyBusy=true;}
+  render();
+  if(reveal)beginSupplyPresentation(store.supply.results);
+  else toast('已保存，收藏与残页余额已更新。');
+  return true;
+}
+function supplyView(){return renderSupply(store,{tab:supplyTab,tier:supplyTier,selected:supplySelected,keep:supplyKeep,busy:supplyBusy,pending:!!supplyPending,animate:supplyAnimate});}
+function finishSupplyPresentation(){
+  const presentation=supplyPresentation;supplyPresentation=null;
+  presentation?.dispose();supplyBusy=false;
+  const d=document.querySelector('#dialog');d.className='';if(d.open)d.close();
+  if(route==='supply'||route==='tutorial'){
+    render();const results=document.querySelector(route==='tutorial'?'#tutorial-heading':'.supply-results');results?.focus({preventScroll:true});
+    results?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  }
+}
+function beginSupplyPresentation(rewards){
+  const d=document.querySelector('#dialog');d.className='supply-reveal-dialog';
+  if(typeof Image==='function')for(const id of new Set(rewards.filter(r=>r.kind==='card').map(r=>r.cardId))){
+    const image=new Image();image.src=`${CARD[id].art}`;
+  }
+  supplyPresentation=createSupplyPresentation({rewards,
+    reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,
+    schedule:setTimeout,cancel:clearTimeout,now:()=>Date.now(),
+    onFrame:frame=>{d.innerHTML=renderSupplyReveal(frame);if(!d.open)d.showModal();document.querySelector('[data-action="supply-skip"]')?.focus();},
+    onCue:kind=>feedback.supply(kind,()=>store.effectsEnabled),onComplete:finishSupplyPresentation,
+    onReady:()=>{const button=document.querySelector('[data-action="supply-next"]');button?.removeAttribute('disabled');button?.focus();},
+  });
+  supplyPresentation.start();
+}
 function modal(title,body,action=null,label='确定'){
   const d=document.querySelector('#dialog');
   d.innerHTML=`<h2 id="dialog-title">${title}</h2>${body}<div class="dialog-actions">${btn(action?'取消':'知道了','close-dialog','ghost')}${action?btn(label,action):''}</div>`;
@@ -45,7 +89,7 @@ function modal(title,body,action=null,label='确定'){
 }
 function welcomeTutorial(){
   const d=document.querySelector('#dialog');
-  d.innerHTML=`<div class="tutorial-welcome"><span class="crest" aria-hidden="true">✦</span><div class="eyebrow">欢迎来到衡潮群岛</div><h2 id="dialog-title">你的第一张谱印，<br>从这里开始</h2><p>这是一款原创异兽卡牌收集与对战游戏。在受“衡潮”影响的群岛上，你将作为探索者，用记录异兽属性、技能与体型的卡牌——“谱印”，与教学 AI 练习，再挑战正式对局。</p><div class="tutorial-intro-modes" aria-label="同一套谱印，两种玩法"><section><h3>战斗模式 · 相性决斗</h3><p>各选一张谱印，先看属性克制，再以猜拳争取进攻或撤退的机会。低阶异兽也有机会战胜高阶对手。</p></section><section><h3>拼点模式 · 衡量试炼</h3><p>各选五张谱印，秘密出点决定比较项目。HP、伤害、身高、体重都能成为优势，用自己的强项对抗对方的弱项。</p></section></div><p class="tutorial-intro-stakes"><strong>赢取谱印，也要懂得保住它。</strong>正式对局会按规则赢取或失去出战谱印，逐渐改变你的收藏。</p><div class="tutorial-safe-note"><strong>接下来，先安心练习</strong><p>按顺序体验属性克制、进攻与撤退、拼点强弱项。教学使用独立卡牌，不会改变你的正式收藏与已有对局；可以随时暂停，之后从大厅继续或重温。</p></div><div class="dialog-actions">${btn('暂不学习','tutorial-skip','ghost')}${btn('开始新手教程','tutorial-begin','','autofocus')}</div></div>`;
+  d.innerHTML=`<div class="tutorial-welcome"><span class="crest" aria-hidden="true">✦</span><div class="eyebrow">欢迎来到衡潮群岛</div><h2 id="dialog-title">你的第一张谱印，<br>从这里开始</h2><p>这是一款原创异兽卡牌收集与对战游戏。在受“衡潮”影响的群岛上，你将作为探索者，用记录异兽属性、技能与体型的卡牌——“谱印”，与教学 AI 练习，再挑战正式对局。</p><div class="tutorial-intro-modes" aria-label="同一套谱印，两种玩法"><section><h3>战斗模式 · 相性决斗</h3><p>各选一张谱印，先看属性克制，再以猜拳争取进攻或撤退的机会。低阶异兽也有机会战胜高阶对手。</p></section><section><h3>拼点模式 · 衡量试炼</h3><p>各选五张谱印，秘密出点决定比较项目。HP、伤害、身高、体重都能成为优势，用自己的强项对抗对方的弱项。</p></section></div><p class="tutorial-intro-stakes"><strong>赢取谱印，也要懂得保住它。</strong>正式对局会按规则赢取或失去出战谱印，逐渐改变你的收藏。</p><div class="tutorial-safe-note"><strong>接下来，先安心练习</strong><p>按顺序体验属性克制、进攻与撤退、拼点强弱项，最后学习抽卡补给。战斗和拼点使用独立练习卡；抽卡教学获得的卡牌和残页会真实加入收藏，三份教学奖励各领一次，可以暂停后继续。</p></div><div class="dialog-actions">${btn('暂不学习','tutorial-skip','ghost')}${btn('开始新手教程','tutorial-begin','','autofocus')}</div></div>`;
   d.showModal();scheduleAI();
 }
 function openTutorial(){
@@ -79,7 +123,7 @@ function sendTutorial(action){
       if(!showCards&&!showResult)window.scrollTo(0,0);
       document.querySelector('#tutorial-heading')?.focus({preventScroll:true});
     }
-    if(store.tutorial.status==='completed')toast('新手教程已完成，正式收藏保持不变。可以开始自己的对局了。');
+    if(store.tutorial.status==='completed')toast('新手教程已完成，教学补给已保存。可以开始自己的对局了。');
   }catch(error){toast(error.message);}
 }
 function scheduleEggFireworks(){
@@ -125,7 +169,7 @@ function openCard(id){
 function stateChange(last,field,player){if(!last?.before||!last.after)return '';const before=last.before[field][player],after=last.after[field][player],delta=after-before;if(!delta)return '';const good=field==='hp'?delta>0:delta<0;return `<span class="state-delta ${good?'benefit':'cost'}">${delta>0?'+':''}${delta}</span>`;}
 function battleState(c,state,player,showChanges=false){const last=showChanges?state.last:null;return `<div class="battle-state"><p><span>${name(player)} · 剩余 HP</span><b>${state.hp[player]} / ${c.hp} ${stateChange(last,'hp',player)}</b></p><div class="hp-track"><div class="hp-fill" style="width:${state.hp[player]/c.hp*100}%"></div></div><p><span>本局剩余撤退</span><b>${state.remaining[player]} ${stateChange(last,'remaining',player)}</b></p>${store.match?.status==='active'?battleStatusView(state,player):''}</div>`;}
 function hiddenCard(){return '<div class="hidden-card"><span class="crest">✦</span><p>衡潮谱印</p><small>对方卡牌尚未公开</small></div>';}
-function header(){const active=store.match?.status==='active'&&!canLeaveSelection(store.match);return `<header class="topbar"><button class="brand" data-action="home"><span class="crest">✦</span><span><strong>衡潮群岛</strong><small>THE TIDEBORNE ARCHIPELAGO</small></span></button><nav class="nav" aria-label="主导航"><button data-action="home" class="${route==='home'||route==='match'?'active':''}">${active?'当前对局':'对局大厅'}</button><button data-action="codex" class="${route==='codex'?'active':''}">异兽图鉴</button><button data-action="collection" class="${route==='collection'?'active':''}">我的收藏</button><button data-action="help">规则</button></nav>${audioControls()}</header>`;}
+function header(){const active=store.match?.status==='active'&&!canLeaveSelection(store.match);return `<header class="topbar"><button class="brand" data-action="home"><span class="crest">✦</span><span><strong>衡潮群岛</strong><small>THE TIDEBORNE ARCHIPELAGO</small></span></button><nav class="nav" aria-label="主导航"><button data-action="home" class="${route==='home'||route==='match'?'active':''}">${active?'当前对局':'对局大厅'}</button><button data-action="codex" class="${route==='codex'?'active':''}">异兽图鉴</button><button data-action="collection" class="${route==='collection'?'active':''}">我的收藏</button><button data-action="supply" class="${route==='supply'?'active':''}">谱印补给</button><button data-action="help">规则</button></nav>${audioControls()}</header>`;}
 function audioControls(){
   return `<div class="audio-controls">
     <button type="button" class="audio-disclosure" data-action="audio-menu" aria-label="音频设置" aria-expanded="${audioMenuOpen}" aria-controls="audio-options"><span aria-hidden="true">🔊</span></button>
@@ -147,7 +191,7 @@ function syncMusic(gesture=false){
   music.update(scene,{enabled:store.musicEnabled,visible:!document.hidden,gesture,volume:store.musicVolume});
 }
 function footer(){
-  return '<footer class="footer"><span>衡潮群岛 / 原创异兽卡牌</span><span>本地浏览器保存 · 抽卡后续开放</span></footer>';
+  return '<footer class="footer"><span>衡潮群岛 / 原创异兽卡牌</span><span>本地浏览器保存 · 谱印补给测试版</span></footer>';
 }
 function difficultyPicker(){return `<fieldset class="difficulty-picker"><legend>对手难度</legend><div class="difficulty-options">${Object.entries(DIFFICULTIES).map(([value,option])=>`<label class="difficulty-option ${store.difficulty===value?'selected':''}"><input type="radio" name="difficulty" value="${value}" data-action="difficulty" ${store.difficulty===value?'checked':''}><span><strong>${option.label}</strong><small>${option.description}</small></span></label>`).join('')}</div><p>开局前选择，整场使用同一难度。</p></fieldset>`;}
 function home(){
@@ -157,8 +201,8 @@ function home(){
   ${pending?`<div class="banner selection-resume"><span>${store.match.mode==='point'?'拼点':'战斗'}选卡尚未封存，已保留 ${draft.length} 张选择，可继续选卡或切换模式。</span>${btn('继续选卡','resume-selection','small')}</div>`:''}${difficultyPicker()}<div class="modes"><article class="mode"><span class="number">01</span><div class="mode-kicker">相性决斗 / BATTLE</div><h3>一张谱印，一次交锋</h3><p>属性克制直接获胜。互不克制时，猜拳争夺行动权，选择技能进攻，或逐步撤退。</p><div class="mode-footer"><small class="subtle">各出战 1 张 · 胜者收卡</small>${btn('进入战斗　↗','start-battle','',!a||!b?'disabled':'')}</div></article>
   <article class="mode"><span class="number">02</span><div class="mode-kicker">衡量试炼 / POINT DUEL</div><h3>五次相逢，六种较量</h3><p>先公开双方五张阵容，再分别打乱。秘密选点，以总和决定比较项目。平手后亮牌，再次选点决胜。</p><div class="mode-footer"><small class="subtle">各出战 5 张 · 五小局</small>${btn('进入拼点　↗','start-point','',a<5||b<5?'disabled':'')}</div></article></div>
   <div class="player-strip">${store.players.map((p,i)=>`<div><strong>${p.name}</strong><span>${p.cards.length>=5?'可参加拼点':'不足五张，暂不可拼点'}</span></div>`).join('')}</div>
-  <p class="footnote">你与 AI 初始均拥有全部可用异兽，每种一张。赢卡与失卡结果保存在当前浏览器。</p>
-  <div class="toolbar" style="margin-top:20px">${store.easterEgg?.status==='paused'?btn('继续彩蛋','egg-resume','ghost small'):''}${btn(store.tutorial.status==='paused'?'继续新手教程':store.tutorial.status==='completed'?'重温新手教程':'新手教程','tutorial-open','ghost small')}${store.match?.status==='finished'?btn('查看上一场结果','last-match','ghost small'):''}${btn('恢复全部卡牌','reset','ghost small')}<span class="subtle">恢复后双方重新拥有全套卡牌，方便重复体验。</span></div></main>`;
+  <p class="footnote">你从五属性各一张低阶谱印起步，AI持有当前全卡池。通过补给扩展收藏，赢卡与失卡结果保存在当前浏览器。</p>
+  <div class="toolbar" style="margin-top:20px">${store.easterEgg?.status==='paused'?btn('继续彩蛋','egg-resume','ghost small'):''}${btn(store.tutorial.status==='paused'?'继续新手教程':store.tutorial.status==='completed'?'重温新手教程':'新手教程','tutorial-open','ghost small')}${store.match?.status==='finished'?btn('查看上一场结果','last-match','ghost small'):''}${btn('抽卡教学','tutorial-supply-open','ghost small')}${btn('恢复全部卡牌','reset','ghost small')}<span class="subtle">恢复后双方重新拥有全套卡牌，方便重复体验。</span></div></main>`;
 }
 function catalog(){return renderCatalog({isCollection:route==='collection',players:store.players,owner,filter});}
 function scoreboard(m){return `<div class="scoreboard"><div class="player"><strong>${name(0)}</strong><span class="badge">${m.controls[0]==='ai'?'AI 代出':'本地玩家'}</span><small>持有 <span data-card-count="0">${m.inventories[0].length}</span> 张${m.mode==='point'?` · 已胜 ${m.scores[0]} 小局`:''}</small></div><div class="score">${m.mode==='point'?`${m.scores[0]}<span>:</span>${m.scores[1]}`:'VS'}</div><div class="player"><strong>${name(1)}</strong><span class="badge">AI 对手 · ${DIFFICULTIES[normalizeDifficulty(m.difficulty)].label}</span><small>持有 <span data-card-count="1">${m.inventories[1].length}</span> 张${m.mode==='point'?` · 已胜 ${m.scores[1]} 小局`:''}</small></div></div>`;}
@@ -415,13 +459,14 @@ function render({resetReading=false,cues=[],showCards=false}={}){
   syncMusic();
   if(resetReading)readingOpen={log:false,lineup:false};
   else for(const [key,selector] of [['log','.log'],['lineup','.lineup-reference']]){const node=document.querySelector(selector);if(node)readingOpen[key]=node.open;}
-  app.innerHTML=`<div class="shell">${route==='tutorial'?'':header()}${storageFailed?`<div class="save-warning" role="alert"><span>存档未能写入浏览器，当前修改仅保留在本页，刷新可能丢失。</span>${btn('重试保存','retry-save','ghost small')}</div>`:''}${diceSaveBlocked?'<main class="wrap panel"><h2>骰点正在等待存档写入</h2><p>请重试保存后继续，当前结果会保留。</p></main>':route==='tutorial'?renderTutorial(store.tutorial,playedCard,audioControls(),pointPresentation?.match===store.tutorial.match):route==='match'?matchView():route==='home'?home():catalog()}${footer()}</div>`;scheduleAI();
+  app.innerHTML=`<div class="shell">${route==='tutorial'?'':header()}${storageFailed?`<div class="save-warning" role="alert"><span>存档未能写入浏览器，当前修改仅保留在本页，刷新可能丢失。</span>${btn('重试保存','retry-save','ghost small')}</div>`:''}${diceSaveBlocked?'<main class="wrap panel"><h2>骰点正在等待存档写入</h2><p>请重试保存后继续，当前结果会保留。</p></main>':route==='tutorial'?renderTutorial(store.tutorial,playedCard,audioControls(),pointPresentation?.match===store.tutorial.match,store.supply,store.players[0].cards):route==='match'?matchView():route==='home'?home():route==='supply'?supplyView():catalog()}${footer()}</div>`;scheduleAI();
   if(cues.length&&matchMedia('(max-width: 760px)').matches){
     if(hasRevealSequence(cues))document.querySelector('[data-reveal-step="choices"]')?.scrollIntoView({block:'center',behavior:'instant'});
 
   }
   if(showCards)document.querySelector('[data-tutorial-combat]')?.scrollIntoView({block:'center',behavior:'instant'});
   if(!diceSaveBlocked)feedback.show(cues,()=>store.effectsEnabled);
+  supplyAnimate=false;
 }
 function send(action){
   if(pointPresentation?.match===store.match)return;
@@ -548,6 +593,54 @@ document.addEventListener('click',event=>{
   if(event.isTrusted)syncMusic(true);
   if(!target||target.disabled)return;
   const a=target.dataset.action,m=store.match,p=0;
+  if(a==='supply-skip'){feedback.stopAudio();supplyPresentation?.skip();return;}
+  if(a==='supply-next'){supplyPresentation?.next();return;}
+  if(supplyPresentation)return;
+  if(supplyPending&&!['retry-save','close-dialog','close-card','zoom'].includes(a))return toast('请先重试保存当前补给操作，再继续。');
+  if(supplyBusy&&a.startsWith('supply-'))return;
+  if(a==='supply'){route='supply';render();window.scrollTo(0,0);return;}
+  if(a.startsWith('supply-')){
+    try{
+      if(a==='supply-tab'){supplyTab=target.dataset.tab;supplySelected=[];render();return;}
+      if(a==='supply-tier'){supplyTier=target.dataset.tier;render();return;}
+      if(a==='supply-draw')return commitSupply(drawSupply(store,Number(target.dataset.count)),{reveal:true});
+      if(a==='supply-exchange'){
+        const c=CARD[target.dataset.card];if(!c)return;
+        supplyConfirm={kind:'exchange',cardId:c.id};
+        modal(`兑换${c.name}？`,`<p>消耗 <b>${EXCHANGE_COST[c.tier]} 片</b>通用残页，获得一张${c.name}。当前持有 ${store.players[0].cards.filter(i=>i.cardId===c.id).length} 张。兑换不会改变连续残页计数。</p>`,'supply-confirm-exchange','确认兑换');return;
+      }
+      if(a==='supply-confirm-exchange'){
+        if(supplyConfirm?.kind!=='exchange')return;
+        const next=exchangeCard(store,supplyConfirm.cardId);document.querySelector('#dialog').close();
+        return commitSupply(next,{reveal:true});
+      }
+      if(a==='supply-lock'){
+        return commitSupply(toggleSupplyLock(store,target.dataset.instance));
+      }
+      if(a==='supply-pick'){
+        const id=target.dataset.instance;
+        if(normalizeSupply(store.supply,store.players[0].cards).locked.includes(id))return;
+        supplySelected=supplySelected.includes(id)?supplySelected.filter(i=>i!==id):[...supplySelected,id];render();return;
+      }
+      if(a==='supply-clear'){supplySelected=[];render();return;}
+      if(a==='supply-duplicates'){
+        const locks=new Set(store.supply.locked),groups=new Map();
+        for(const i of store.players[0].cards){if(!groups.has(i.cardId))groups.set(i.cardId,[]);groups.get(i.cardId).push(i);}
+        supplySelected=[...groups.values()].flatMap(items=>{
+          let reserved=items.filter(i=>locks.has(i.id)).length;
+          return items.filter(i=>!locks.has(i.id)).filter(()=>reserved++>=supplyKeep);
+        }).map(i=>i.id);render();return;
+      }
+      if(a==='supply-recycle'){
+        const q=recycleQuote(store,supplySelected);supplyConfirm={kind:'recycle',ids:[...supplySelected]};
+        modal('确认回收这些谱印？',`<p>将销毁 ${q.cards.length} 张实际副本，获得 <b>${q.amount} 片</b>通用残页。此操作不可撤销。</p><ul>${q.cards.map(i=>`<li>${CARD[i.cardId].name} · 副本 ${esc(i.id.slice(-8))}</li>`).join('')}</ul>${q.lastSpecies.length?`<p><b>将失去以下异兽的最后副本：</b>${q.lastSpecies.map(id=>CARD[id].name).join('、')}。图鉴发现记录仍保留。</p>`:''}${q.remaining<5?'<p><b>回收后不足五张，将无法参加拼点。</b></p>':''}${q.evolutionAffected?'<p>包含芽角鹿或根冠鹿，请确认是否影响持卡进化配套。</p>':''}`,'supply-confirm-recycle','确认销毁并回收');return;
+      }
+      if(a==='supply-confirm-recycle'){
+        if(supplyConfirm?.kind!=='recycle')return;
+        const next=recycleCards(store,supplyConfirm.ids);document.querySelector('#dialog').close();return commitSupply(next);
+      }
+    }catch(error){toast(error.message);}return;
+  }
   if(a==='egg-next'){
     if(Date.now()<eggAdvanceAt)return;
     const next=nextEasterEgg(store.easterEgg,Number(target.dataset.step));
@@ -560,6 +653,7 @@ document.addEventListener('click',event=>{
   if(a==='close-card'){document.querySelector('#card-dialog').close();return;}
   if(a==='dismiss-release'){delete store.releaseNotice;save();render();return;}
   if(a==='retry-save'){
+    if(supplyPending){const {candidate,reveal}=supplyPending;return commitSupply(candidate,{reveal});}
     const saved=save();
     const cues=saved?pendingDiceFeedback:[];
     if(saved)pendingDiceFeedback=[];
@@ -569,6 +663,9 @@ document.addEventListener('click',event=>{
   }
   if(a==='zoom')return openCard(target.dataset.card);
   if(a==='tutorial-open')return openTutorial();
+  if(a==='tutorial-supply-open'){if(store.match?.status==='active')return toast('请先完成当前对局，再开始抽卡教学。');store.tutorial=beginTutorialLesson(store.tutorial,'supply');route='tutorial';save();render();window.scrollTo(0,0);return;}
+  if(a==='tutorial-supply-draw'){try{return commitSupply(drawTutorialSupply(store,Number(target.dataset.step)),{reveal:true});}catch(error){toast(error.message);return;}}
+  if(a==='tutorial-supply-done')return sendTutorial({type:'supply-done',completedSteps:store.supply.tutorialDraws});
   if(a==='tutorial-begin'){store.tutorial=beginTutorialLesson(store.tutorial);route='tutorial';document.querySelector('#dialog').close();save();render();window.scrollTo(0,0);return;}
   if(a==='tutorial-skip'){store.tutorial=newTutorial('skipped');document.querySelector('#dialog').close();save();render();return;}
   if(a==='tutorial-pause'){store.tutorial.status='paused';route='home';save();render();window.scrollTo(0,0);return;}
@@ -620,7 +717,7 @@ document.addEventListener('click',event=>{
     selectionFeedback(id,false,false,restoreFocus);
     return;
   }
-  if(a==='help'){modal('谱印对决 · 玩法说明','<p><b>玩家对 AI：</b>你与 AI 初始各有全套异兽，每种一张。你只操作自己一侧，AI 自动选卡、选点和出拳；双方完成选择后同时揭晓。拼点在普通平手前隐藏 AI 的当前卡。</p><p><b>战斗：</b>秘密选一张并同时亮牌。火→草→岩→风→水→火，克制直接判胜；中立时秘密猜拳，胜者进攻或撤退。撤退剩余点数减到 0 判平局。</p><p><b>拼点：</b>双方先秘密封存五张，同时公开阵容；确认后分别打乱。小局开始只直接展示自己的卡，对方的当前卡仍保密。秘密选 0～6 或随机，双方揭晓后，点数总和对应下方编号，超过 6 循环；双方均出 0 时直接判本次平手，亮牌后用原卡重新选点，不推进小局、不交换卡牌。编号依次为：1名字、2最大HP、3基础撤退、4最高基础伤害、5身高、6体重。平手亮牌后用原卡重选，同卡跳过。</p><p><b>收藏：</b>胜者拿走败者当前卡。拼点投降按剩余5/4/3/2/1张随机罚3/2/2/1/1张；双方在小局之间秘密决定，一起公布。</p><p><b>技能：</b>回血不超过最大HP；阻退增加对方本局剩余撤退，上限暂为基础值＋2。伤害致胜后立即结算。持续伤害在任一方实际行动结束时触发，首次施加从下次行动起，猜拳不触发；直接击败或撤退成功立即结束，免除后续持续伤害。</p><p>你可以暂离并由 AI 接管自己一侧，随后恢复操作。对手始终由 AI 控制；真实联网掉线与重连留待联网阶段。</p>');return;}
+  if(a==='help'){modal('谱印对决 · 玩法说明','<p><b>玩家对 AI：</b>你初始持有五属性各一张低阶卡，AI持有当前全卡池、每种一张。你只操作自己一侧，AI 自动选卡、选点和出拳；双方完成选择后同时揭晓。拼点在普通平手前隐藏 AI 的当前卡。</p><p><b>战斗：</b>秘密选一张并同时亮牌。火→草→岩→风→水→火，克制直接判胜；中立时秘密猜拳，胜者进攻或撤退。撤退剩余点数减到 0 判平局。</p><p><b>拼点：</b>双方先秘密封存五张，同时公开阵容；确认后分别打乱。小局开始只直接展示自己的卡，对方的当前卡仍保密。秘密选 0～6 或随机，双方揭晓后，点数总和对应下方编号，超过 6 循环；双方均出 0 时直接判本次平手，亮牌后用原卡重新选点，不推进小局、不交换卡牌。编号依次为：1名字、2最大HP、3基础撤退、4最高基础伤害、5身高、6体重。平手亮牌后用原卡重选，同卡跳过。</p><p><b>收藏：</b>胜者拿走败者当前卡。拼点投降按剩余5/4/3/2/1张随机罚3/2/2/1/1张；双方在小局之间秘密决定，一起公布。</p><p><b>技能：</b>回血不超过最大HP；阻退增加对方本局剩余撤退，上限暂为基础值＋2。伤害致胜后立即结算。持续伤害在任一方实际行动结束时触发，首次施加从下次行动起，猜拳不触发；直接击败或撤退成功立即结束，免除后续持续伤害。</p><p>你可以暂离并由 AI 接管自己一侧，随后恢复操作。对手始终由 AI 控制；真实联网掉线与重连留待联网阶段。</p>');return;}
   if(['home','codex','collection'].includes(a)){
     if(canLeaveSelection(m)){store.selectionLobby=true;saveDraft();route=a;filter='全部';render();window.scrollTo(0,0);return;}
     if(m?.status==='active'){if(a==='home'){route='match';render();}else toast('本场对局进行中，结束后可查看图鉴与收藏。');return;}
@@ -636,7 +733,7 @@ document.addEventListener('click',event=>{
     modal('恢复全部卡牌？','<p>你与 AI 将重新拥有全套异兽，每种一张。当前收藏与上一场记录将被替换，仅影响本浏览器。</p>','confirm-reset','恢复全部卡牌');return;
   }
   if(a==='confirm-reset'){
-    const presets=store.lineupPresets,compact=store.battleCompact,tutorial=store.tutorial,musicEnabled=store.musicEnabled,effectsEnabled=store.effectsEnabled;clearTimeout(eggTimer);store=fresh();store.easterEgg=null;store.lineupPresets=presets;store.battleCompact=compact;store.tutorial=tutorial;store.musicEnabled=musicEnabled;store.effectsEnabled=effectsEnabled;store.selectionDrafts={};store.selectionLobby=false;draft=[];draftNotice='';route='home';save();document.querySelector('#dialog').close();render();return;
+    const supply=store.supply,presets=store.lineupPresets,compact=store.battleCompact,tutorial=store.tutorial,musicEnabled=store.musicEnabled,effectsEnabled=store.effectsEnabled;clearTimeout(eggTimer);store=fresh({laboratory:true});store.easterEgg=null;store.supply=normalizeSupply(supply,store.players[0].cards);store.lineupPresets=presets;store.battleCompact=compact;store.tutorial=tutorial;store.musicEnabled=musicEnabled;store.effectsEnabled=effectsEnabled;store.selectionDrafts={};store.selectionLobby=false;draft=[];draftNotice='';route='home';save();document.querySelector('#dialog').close();render();return;
   }
   if(a==='choose-card'){
     const id=target.dataset.instance,count=m.mode==='point'?5:1;
@@ -690,7 +787,9 @@ document.addEventListener('click',event=>{
   if(a==='finish-home'||a==='finish-collection'){route=a==='finish-home'?'home':'collection';owner=0;filter='全部';render();window.scrollTo(0,0);}
 });
 document.addEventListener('change',event=>{
-  const target=event.target;if(store.match?.phase!=='select')return;
+  const target=event.target;
+  if(target.dataset.action==='supply-keep'){supplyKeep=Math.max(1,Math.min(5,Number(target.value)||1));supplySelected=[];render();return;}
+  if(store.match?.phase!=='select')return;
   if(target.dataset.action==='selection-sort'){
     selectionSort=SELECTION_SORTS.some(o=>o.id===target.value)?target.value:'default';render();document.querySelector('#selection-sort')?.focus({preventScroll:true});
   }else if(target.dataset.action==='selection-only'){
@@ -698,7 +797,7 @@ document.addEventListener('change',event=>{
   }
 });
 for(const d of document.querySelectorAll('dialog')){
-  d.addEventListener('close',()=>{if(store.tutorial.status==='welcome'){store.tutorial.status='skipped';save();}if(d.id==='easter-egg-dialog'&&['active','fireworks'].includes(store.easterEgg?.status)){clearTimeout(eggTimer);store.easterEgg.status='paused';save();render();}scheduleAI();});
+  d.addEventListener('close',()=>{if(d.id==='dialog'&&!d.open&&supplyPresentation){feedback.stopAudio();finishSupplyPresentation();}if(store.tutorial.status==='welcome'){store.tutorial.status='skipped';save();}if(d.id==='easter-egg-dialog'&&['active','fireworks'].includes(store.easterEgg?.status)){clearTimeout(eggTimer);store.easterEgg.status='paused';save();render();}scheduleAI();});
   if(d.id==='easter-egg-dialog'){
     d.addEventListener('cancel',event=>{event.preventDefault();if(store.easterEgg?.status==='fireworks')finishEasterEgg();else pauseEasterEgg();});
     continue;
@@ -706,7 +805,9 @@ for(const d of document.querySelectorAll('dialog')){
   d.addEventListener('click',event=>{if(event.target!==d)return;const r=d.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)d.close();});
 }
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){feedback.clear();feedback.stopAudio();}
+  if(document.hidden){feedback.clear();feedback.stopAudio();supplyPresentation?.pause();}
+  else supplyPresentation?.resume();
+  document.querySelector('#dialog')?.classList?.toggle('supply-motion-paused',document.hidden);
   syncMusic();scheduleAI();scheduleEggFireworks();
 });
 document.addEventListener('keydown',event=>{

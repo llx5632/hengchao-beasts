@@ -18,6 +18,9 @@ export const EFFECT_FILES = Object.freeze({
   'status-guard':'sfx-status-guard.wav',
   'status-charge':'sfx-status-charge.wav',
   'status-harm':'sfx-status-harm.wav',
+  'supply-open':'sfx-supply-open.wav',
+  'supply-card':'sfx-supply-card.wav',
+  'supply-shards':'sfx-supply-shards.wav',
 });
 
 const REVEAL_DURATION = 132; // The metal strike begins 132 ms into the WAV.
@@ -467,6 +470,10 @@ export function createFeedbackPlayer(root) {
     },
     unlock,
     stopAudio,
+    supply(kind,isEnabled){
+      if(globalThis.document?.hidden||!isEnabled())return;
+      playBuffer(audio.get(`supply-${kind}`),kind==='card'?.38:.25);
+    },
     interact(kind, element, isEnabled) {
       if (globalThis.document?.hidden) return;
       if (element?.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {

@@ -8,7 +8,7 @@ import {appHarness} from './helpers/app-harness.mjs';
 const b=(a='xuanjiao',c='lujia')=>({cards:[a,c],hp:[CARD[a].hp,CARD[c].hp],remaining:[CARD[a].retreat,CARD[c].retreat]});
 const hit=(s,p=0,skill=0,prediction)=>act(s,p,{type:'attack',skill,prediction});
 function match(a='xuanjiao',c=a==='chaojing'?'panjia':'lujia'){
-  const s=freshSession();s.match=createLocalMatch('battle',s.players);
+  const s=freshSession({laboratory:true});s.match=createLocalMatch('battle',s.players);
   for(const [p,id] of [a,c].entries())s.match=dispatch(s.match,{type:'select',player:p,ids:[s.players[p].cards.find(i=>i.cardId===id).id]});
   s.match.phase='battle-action';s.match.battle.actor=0;s.autoAdvance=false;
   return s;

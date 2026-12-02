@@ -5,13 +5,13 @@ import { freshSession, createLocalMatch, SAVE_KEY } from '../dist/session.js';
 import { dispatch } from '../dist/engine.js';
 
 function battleAction(winner=0){
-  const s=freshSession();let m=createLocalMatch('battle',s.players);
+  const s=freshSession({laboratory:true});let m=createLocalMatch('battle',s.players);
   for(const p of [0,1])m=dispatch(m,{type:'select',player:p,ids:[s.players[p].cards.find(c=>c.cardId===['lujia','liejing'][p]).id]});
   m=dispatch(m,{type:'advance'});
   for(const p of [0,1])m=dispatch(m,{type:'rps',player:p,value:p===winner?'rock':'scissors'});
   return dispatch(m,{type:'advance'});
 }
-function page(match){const s=freshSession();s.match=match;return appHarness(s);}
+function page(match){const s=freshSession({laboratory:true});s.match=match;return appHarness(s);}
 
 test('存储写入失败不误报保存成功，不关闭命名框；恢复后重试只保存一套阵容',()=>{
   const h=appHarness();h.click('start-battle');h.run('draft=[store.match.inventories[0][0].id]');
@@ -53,7 +53,7 @@ for(const kind of ['ai','advance'])test(`阅读记录切后台保留原 DOM，�
 });
 
 test('公开阵容和记录可同时保持展开，关闭其中一个不恢复自动处理',()=>{
-  const s=freshSession();let m=createLocalMatch('point',s.players);
+  const s=freshSession({laboratory:true});let m=createLocalMatch('point',s.players);
   for(const p of [0,1])m=dispatch(m,{type:'select',player:p,ids:s.players[p].cards.slice(0,5).map(c=>c.id)});
   for(const p of [0,1])m=dispatch(m,{type:'lineup-ready',player:p});
   const h=page(m);h.toggle('.lineup-reference',true);h.toggle('.log',true);
