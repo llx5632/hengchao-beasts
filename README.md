@@ -34,13 +34,17 @@ npm.cmd run test:browser:report
 
 报告保存在忽略入库的 `browser-results/`，失败保留截图和trace；隔离运行结果复制到 `browser-results/clean/`。普通报告用第三条打开，隔离报告用 `npx.cmd playwright show-report browser-results/clean/report` 查看。只跑手机可执行 `npm.cmd run test:browser -- --project=mobile-390`；端口占用时在本次终端设置 `$env:BROWSER_TEST_PORT='4174'`，可用 `$env:BROWSER_TEST_CHANNEL='chromium'` 明确使用已安装的Playwright Chromium。
 
-一键发布在构建、部署及隔离规则检查后，新增本地浏览器门禁，通过才提交推送；Actions在上传前再次对仓库内部署包运行同样100项，失败保留7天检查产物。浏览器工具及CI门禁已于2026-11-09随325bc7c发布；本轮新增反刺用例沿用该流程。手机检查为Chromium内核的390px触屏模拟，不能替代真机及Safari测试。
+一键发布在构建、部署及隔离规则检查后，新增本地浏览器门禁，通过才提交推送；Actions在上传前再次对仓库内部署包运行同样100项，失败保留7天检查产物。浏览器工具及CI门禁已于2026-11-09随cd0bef1发布；本轮新增反刺用例沿用该流程。手机检查为Chromium内核的390px触屏模拟，不能替代真机及Safari测试。
 
 配置与用例：[playwright.config.mjs](playwright.config.mjs) · [smoke.spec.mjs](e2e/smoke.spec.mjs)。测试服务器与可控时钟按[Playwright官方文档](https://playwright.dev/docs/test-webserver)及[Clock说明](https://playwright.dev/docs/clock)使用。
 
+## 项目身份维护（2026-12-03）
+
+项目提交身份统一为 `llx5632 <llx5632@qq.com>`，推送及部署使用个人GitHub账户 `llx5632`。历史提交身份已统一清理，本文历史提交号按新历史映射更新；旧工作流与部署记录因隐私清理删除。游戏代码、卡面和现有部署包未因此次身份维护改变。新增检出应单独设置仓库级Git身份，避免沿用全局配置。
+
 ## 2026-11-06 工程与资产整理（用户已发布）
 
-用户已推送提交`b645627`，部署`vmw4mm74n`；[Action42178190643](https://github.com/llx5632/hengchao-beasts/actions/runs/42178190643)成功。已部署上线，线上测试由用户进行；助手本次仅核对流程，未执行线上站点测试。详见 `qa/maintenance-release-verification.json`。
+用户已推送提交`fd63c0b`，部署`vmw4mm74n`；Action42178190643（历史流程因身份清理已删除）成功。已部署上线，线上测试由用户进行；助手本次仅核对流程，未执行线上站点测试。详见 `qa/maintenance-release-verification.json`。
 
 当前27卡／54技能，27张采用图均位于 `卡牌/当前卡面/`。四张历史卡沿用同一验收图正式归档，候选区保留来源副本与生成日志；原始十五张资源清单继续作为历史快照。
 
@@ -98,7 +102,7 @@ No.032／suizongjuxiang，草属性高阶，280HP、撤退4、3.40m／4800kg；�
 
 ## 藏泉螈「回生伏印」（已上线，2026-11-06核验）
 
-用户已自行发布提交`a503474`／`vmw3el69h`，Action42011134831成功；线上43文件与提交SHA256一致，本地及线上均25种。详见主文档与本地QA发布核验记录。以下保留2026-11-05本地制作阶段的原始说明。
+用户已自行发布提交`522d324`／`vmw3el69h`，Action42011134831成功；线上43文件与提交SHA256一致，本地及线上均25种。详见主文档与本地QA发布核验记录。以下保留2026-11-05本地制作阶段的原始说明。
 
 本地卡池25种，线上仍为此前24种。藏泉螈为水属性高阶，HP120、撤退3、身高0.60m、体重64kg，技能45／15。HP1～59时每战仅可施放一次回生伏印；先造成15伤害，战斗继续则挂印并覆盖当次行动末。之后致命伤归零（含恰好归零）时，胜负及转卡前将HP直接设为最大HP50%即60，致命伤溢出不再扣除，保留其他状态，不补行动；同批持续伤害双方归零仍平局。
 
