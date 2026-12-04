@@ -1,3 +1,4 @@
+import {adventureDamageBonus,adventureAffinity,adventureChangeForm,rememberAdventureHp,adventureFormAvailable} from './adventure-rules.js';
 import { CARD, TWIN_PARTNERS } from './data.js';
 import { statusFeedback } from './status-feedback.js';
 export function battleEndedBySurrender(m){return Boolean(m.mode==='battle'&&m.status==='finished'&&m.transfers?.some(t=>t.reason==='战斗投降'));}
@@ -23,10 +24,10 @@ export function battleForViewer(battle,viewer){
 }
 export function canTwinShift(battle,player){
   const partner=TWIN_PARTNERS[battle.cards[player]], pair=battle.twinPairs?.[player];
-  return Boolean(partner&&pair?.[partner]?.cardId===partner&&pair?.[battle.cards[player]]?.cardId===battle.cards[player]);
+  return Boolean(partner&&pair?.[partner]?.cardId===partner&&pair?.[battle.cards[player]]?.cardId===battle.cards[player]&&adventureFormAvailable(battle,pair[partner]));
 }
 export function evolutionCandidates(battle,player){
-  return battle.cards[player]==='yajiaolu'&&!battle.evolved?.[player]?(battle.evolutionOptions?.[player]??[]):[];
+  return battle.cards[player]==='yajiaolu'&&!battle.evolved?.[player]?(battle.evolutionOptions?.[player]??[]).filter(c=>adventureFormAvailable(battle,c)):[];
 }
 export function skillUnavailableReason(battle,player,index){
   const card=CARD[battle.cards[player]],skill=card.skills[index];
@@ -68,7 +69,7 @@ export function battleActions(battle,player){
   return CARD[battle.cards[player]].skills.flatMap((s,skill)=>!skillAvailable(battle,player,skill)?[]:s.effect==='evolve-root'?evolutionCandidates(battle,player).map(instance=>({type:'attack',skill,evolutionId:instance.id})):s.effect==='predict'&&!battle.prediction?.[player]?[{type:'attack',skill,prediction:'attack'},{type:'attack',skill,prediction:'retreat'}]:[{type:'attack',skill,...(s.effect==='declare-hand'?{declaredHand:'rock'}:{})}]).concat({type:'retreat'});
 }
 export function clearCombatStatuses(s){Object.assign(s,empty());}
-export function combatStatusKey(s){return JSON.stringify([s.cards,s.twinPairs??null,s.evolutionOptions??null,s.instances??null,...Object.entries(empty()).map(([k,v])=>s[k]??v)]);}
+export function combatStatusKey(s){return JSON.stringify([s.cards,s.twinPairs??null,s.evolutionOptions??null,s.instances??null,s.adventure??null,...Object.entries(empty()).map(([k,v])=>s[k]??v)]);}
 export function combatStatusValue(s,p){
   const reflect=i=>{
     if(!s.reflectWard?.[i])return 0;
@@ -116,6 +117,7 @@ export function combatStatuses(s,p,viewer=0){
 // Preview, real play and AI share an immutable resolver.
 export function resolveCombatAction(battle,player,action){
   const state={...battle,dicePending:null,cards:[...battle.cards],hp:[...battle.hp],remaining:[...battle.remaining],...(battle.instances?{instances:[...battle.instances]}:{})};
+  if(battle.adventure)state.adventure=structuredClone(battle.adventure);
   if(action.type==='attack'&&!skillAvailable(battle,player,action.skill))throw new Error(skillUnavailableReason(battle,player,action.skill));
   if(action.type==='attack'&&CARD[battle.cards[player]].skills[action.skill].effect==='evolve-root'&&!evolutionCandidates(battle,player).some(c=>c.id===action.evolutionId))throw new Error('请指定可用的根冠鹿实例');
   for(const [k,v] of Object.entries(empty()))state[k]=[...(battle[k]??v)];
@@ -164,6 +166,7 @@ export function resolveCombatAction(battle,player,action){
       if(battle.hp[p]>60&&state.hp[p]<=60)events.push(`${label(p)}剩余HP降至${state.hp[p]}，绝境效果生效`);
       if(battle.hp[p]<=60&&state.hp[p]>60)events.push(`${label(p)}回血高于60，绝境效果解除`);
     }
+    rememberAdventureHp(state);
     return {state,finished,winner,text:text+(events.length?'；'+events.join('；'):''),events,effects,breakdown,feedback};
   }
   function revive(p){
@@ -220,9 +223,10 @@ export function resolveCombatAction(battle,player,action){
     if(action.type==='attack'&&CARD[battle.cards[player]].skills[action.skill].effect==='evolve-root'){
       const instance=evolutionCandidates(battle,player).find(c=>c.id===action.evolutionId);
       if(!instance)throw new Error('请指定可用的根冠鹿实例');
-      const before=state.hp[player],from=state.cards[player];
+      const before=state.hp[player],from=state.cards[player],oldInstance=state.instances?.[player];
       state.cards[player]='genguan';state.instances=[...(state.instances??[null,null])];state.instances[player]={...instance};
-      state.hp[player]=Math.min(130,before+50);state.remaining[player]=Math.min(5,state.remaining[player]+2);
+      state.hp[player]=Math.min(130,before+50);
+      adventureChangeForm(state,player,oldInstance,before);state.remaining[player]=Math.min(5,state.remaining[player]+2);
       state.root[player]=2;state.evolved[player]=true;
       effects.evolved={player,from,to:'genguan',instanceId:instance.id,growth:state.hp[player]-before};
       events.push(`芽角鹿进化为根冠鹿，成长扩容HP ${before} → ${state.hp[player]}（最大130，非治疗），剩余撤退${state.remaining[player]}，获得2次根劲；战败只失去投入的根冠鹿`);
@@ -271,7 +275,11 @@ export function resolveCombatAction(battle,player,action){
   if(skill.effect==='root-strike'&&state.root[player]){bonus=skill.amount;state.root[player]--;events.push(`${label(player)}消耗1次根劲，伤害＋${bonus}，剩余${state.root[player]}次`);}
   const die=skill.effect==='dice'?action.die:1;
   if(!Number.isInteger(die)||die<1||die>6)throw new Error('掷骰伤害需要有效的最终骰点');
-  const raw=skill.damage*die+bonus,elementMultiplier=twinDamageMultiplier(skill,CARD[state.cards[other]].element),multiplier=state.weaken[player]?0.75:1,vulnerabilityMultiplier=coolingMultiplier(state,other),afterReduction=Math.floor(raw*elementMultiplier*multiplier*vulnerabilityMultiplier);
+  const adventureBonus=adventureDamageBonus(state,player,action.skill),affinity=adventureAffinity(state,player);
+  bonus+=adventureBonus;
+  if(adventureBonus)events.push(`冒险强化＋${adventureBonus}直接伤害`);
+  if(affinity!==1)events.push(`冒险属性克制×${affinity}`);
+  const raw=skill.damage*die+bonus,elementMultiplier=twinDamageMultiplier(skill,CARD[state.cards[other]].element),multiplier=state.weaken[player]?0.75:1,vulnerabilityMultiplier=coolingMultiplier(state,other),afterReduction=Math.floor(raw*elementMultiplier*affinity*multiplier*vulnerabilityMultiplier);
   // Primary skill attacks only: consume even when shields reduce HP loss to zero.
   // The final charge uses its multiplier before clearing; reactions bypass this gate.
   if(state.cooling[other]>0){state.cooling[other]--;effects.coolingConsumed[other]=true;events.push(`${label(other)}散热开鳞，本次技能直接伤害×${vulnerabilityMultiplier}，${state.cooling[other]?`剩余${state.cooling[other]}次对方进攻`:'散热结束'}`);if(!state.cooling[other]){state.coolingMultiplier[other]=1;state.coolingSource[other]=null;}}
@@ -283,7 +291,7 @@ export function resolveCombatAction(battle,player,action){
   if(blocked>0&&blocked===afterReduction)feedback.push({kind:'block',p:other});
   if(skill.effect==='drain'){effects.drainBasis=damage;effects.drainPotential=Math.floor(damage*skill.amount/100);}
   const directDeferred=effects.deferred[other],directSettled=effects.settled[other];
-  breakdown={base:skill.damage,targetMaxHp,percentBonus,die,bonus,raw,elementMultiplier,multiplier,vulnerabilityMultiplier,afterReduction,blocked,damage,directDeferred,directSettled,directLethal:state.hp[other]===0};text=`${skill.name}造成 ${damage} 伤害（直接）`;
+  breakdown={affinity,adventureBonus,base:skill.damage,targetMaxHp,percentBonus,die,bonus,raw,elementMultiplier,multiplier,vulnerabilityMultiplier,afterReduction,blocked,damage,directDeferred,directSettled,directLethal:state.hp[other]===0};text=`${skill.name}造成 ${damage} 伤害（直接）`;
   // Only the primary opposing skill hit can trigger a prepared reflection. Consume
   // before damage; reflection/debt/death reactions never recurse through this gate.
   if(state.reflectWard[other]&&damage>0){
@@ -298,9 +306,10 @@ export function resolveCombatAction(battle,player,action){
   if(state.hp.some(h=>h===0)){const death=deathOutcome();if(death){effects.directEnded=true;return death;}}
   if(CARD[state.cards[other]].id==='mingnang'&&damage>0){const old=state.echo[other];state.echo[other]=damage;events.push(`${label(other)}回响记录${old?'由'+old+'更新为':'为'}${damage}`);}
   if(skill.effect==='twin-shift'){
-    const old=CARD[state.cards[player]].name,partner=TWIN_PARTNERS[state.cards[player]];
+    const old=CARD[state.cards[player]].name,partner=TWIN_PARTNERS[state.cards[player]],oldInstance=state.instances?.[player],oldHp=state.hp[player];
     state.cards[player]=partner;
     state.instances=[...(state.instances??[null,null])];state.instances[player]=state.twinPairs[player][partner];
+    adventureChangeForm(state,player,oldInstance,oldHp);
     effects.transformed={player,from:battle.cards[player],to:partner,instanceId:state.instances[player].id};
     events.push(`${old}转换为${CARD[partner].name}，继承全部战斗状态；战败将失去${CARD[partner].name}`);
   }

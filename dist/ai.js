@@ -1,3 +1,4 @@
+import {adventurePointCard,adventureDamageBonus,adventureAffinity} from './adventure-rules.js';
 import { CARD, METRICS, POINT_NUMBERS, pointMetricIndex } from './data.js';
 import { resolveCombatAction, combatStatusKey, combatStatusValue, applyRpsLoss, resolveDeclaredHand, declaredStrikeBonus, RPS_HAND_NAMES, battleActions, twinDamageMultiplier, combatOutcomes, pursuitBonus, twinBloodBonus, overloadBonus, coolingMultiplier, percentMaxHpBonus, retreatTradeBonus, shieldStrikeBonus } from './combat.js';
 
@@ -15,14 +16,14 @@ function publicPointHistory(match) {
 
 export function publicPointOpponents(match,player) {
   const other=1-player;
-  if(match.point.revealed)return [CARD[match.point.cards[other].cardId]];
+  if(match.point.revealed)return [adventurePointCard(match,match.point.cards[other],other)];
   const played=new Set(match.rounds.flatMap(r=>r.cards.map(c=>c.id)));
   // Older matches without a roster retain their original public-collection estimate.
   const publicCards=match.lineups?.[other]??match.inventories[other];
-  return publicCards.filter(c=>!played.has(c.id)).map(c=>CARD[c.cardId]);
+  return publicCards.filter(c=>!played.has(c.id)).map(c=>adventurePointCard(match,c,other));
 }
 export function hardPointAction(match,player,rng=Math.random) {
-  const own=CARD[match.point.cards[player].cardId], other=1-player;
+  const own=adventurePointCard(match,match.point.cards[player],player), other=1-player;
   let candidates=publicPointOpponents(match,player);
   if(!candidates.length)candidates=[own];
   const advantages=METRICS.map(metric=>candidates.reduce((sum,c)=>sum+Math.sign(metric.read(own)-metric.read(c)),0)/candidates.length);
@@ -46,7 +47,7 @@ export function hardBattleAction(match,player,rng=Math.random) {
   // Evaluate both possible private choices with equal prior; never inspect the real choice.
   const beliefs=match.battle.prediction?.[other]?['attack','retreat'].map(choice=>({...match.battle,prediction:match.battle.prediction.map((v,p)=>p===other?choice:v)})):[match.battle];
   const heuristic=state=>{
-    const damage=state.cards.map((id,p)=>Math.max(...CARD[id].skills.map(s=>(s.damage*(s.effect==='dice'?4.25:1)+pursuitBonus(state,p,s)+twinBloodBonus(state,p,s)+overloadBonus(state,p,s)+retreatTradeBonus(state,p,s)+shieldStrikeBonus(state,p,s)+declaredStrikeBonus(state,p,s)+percentMaxHpBonus(CARD[state.cards[1-p]].hp,s))*twinDamageMultiplier(s,CARD[state.cards[1-p]].element)*coolingMultiplier(state,1-p))));
+    const damage=state.cards.map((id,p)=>Math.max(...CARD[id].skills.map((s,index)=>(adventureDamageBonus(state,p,index)+s.damage*(s.effect==='dice'?4.25:1)+pursuitBonus(state,p,s)+twinBloodBonus(state,p,s)+overloadBonus(state,p,s)+retreatTradeBonus(state,p,s)+shieldStrikeBonus(state,p,s)+declaredStrikeBonus(state,p,s)+percentMaxHpBonus(CARD[state.cards[1-p]].hp,s))*twinDamageMultiplier(s,CARD[state.cards[1-p]].element)*adventureAffinity(state,p)*coolingMultiplier(state,1-p))));
     return 1/(1+Math.exp(-.8*(state.hp[player]/damage[other]-state.hp[other]/damage[player]+combatStatusValue(state,player)/Math.max(...damage))));
   };
   function afterAction(state,actor,action,depth) {

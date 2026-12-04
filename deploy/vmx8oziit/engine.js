@@ -1,3 +1,4 @@
+import {adventurePointCard} from './adventure-rules.js';
 import { CARD, TWIN_PARTNERS, BEATS, METRICS, POINT_NUMBERS, pointMetricIndex } from './data.js';
 import { hardPointAction, hardBattleAction } from './ai.js';
 import { resolveCombatAction, clearCombatStatuses, combatStatusValue, applyRpsLoss, resolveDeclaredHand, RPS_HAND_NAMES, evolutionCandidates, battleForViewer, skillAvailable, skillUnavailableReason, battleActions, twinDamageMultiplier, combatOutcomes, expectedCombatScore, immediateCombatScore, simpleDiceChoice, twinBloodBonus } from './combat.js';
@@ -46,11 +47,21 @@ function startBattle(m) {
   clearCombatStatuses(m.battle);
   m.battle.evolutionOrigins=m.hands.map(h=>h[0].cardId==='yajiaolu'?{...h[0]}:null);
   m.battle.evolutionOptions=m.hands.map((h,p)=>h[0].cardId==='yajiaolu'?m.inventories[p].filter(c=>c.cardId==='genguan'&&c.id!==h[0].id).map(c=>({...c})):[]);
-  for (const p of [0,1]) if (BEATS[cards[p].element] === cards[1-p].element) {
+  if(m.adventure){
+    m.battle.adventure=structuredClone(m.adventure);
+    m.battle.adventure.memory={};
+    m.battle.adventure.played=m.battle.instances.map(i=>[i.id]);
+    for(const p of [0,1]){
+      const profile=m.adventure.profiles[m.battle.instances[p].id]??{};
+      m.battle.hp[p]=Math.min(cards[p].hp,profile.hp??cards[p].hp);
+      m.battle.shield[p]=(profile.shield??0)+(m.adventure.teamShield?.[p]??0);
+    }
+  }
+  for (const p of [0,1]) if (!m.adventure&&BEATS[cards[p].element] === cards[1-p].element) {
     transfer(m,1-p,m.hands[1-p][0].id,'属性克制');
     finish(m,p,`${cards[p].element}克制${cards[1-p].element}，直接获胜`); return;
   }
-  m.phase='battle-reveal'; log(m,'双方同时亮牌，属性互不克制，准备猜拳。');
+  m.phase='battle-reveal'; log(m,m.adventure?'冒险双方亮牌，克制直接伤害×1.5，准备猜拳。':'双方同时亮牌，属性互不克制，准备猜拳。');
 }
 function startPointRound(m) {
   const cards=m.hands.map(h => h[m.round]);
@@ -76,7 +87,7 @@ function resolveDecisions(m,rng) {
 }
 function resolvePoint(m) {
   const sum=m.picks[0]+m.picks[1], metric=pointMetricIndex(sum);
-  const values=metric===null ? null : m.point.cards.map(c => METRICS[metric].read(CARD[c.cardId]));
+  const values=metric===null ? null : m.point.cards.map((c,p) => METRICS[metric].read(adventurePointCard(m,c,p)));
   const comparison={kind:metric===null?'double-zero':'metric',numbers:[...m.picks],sum,metric,values};
   m.point.comparisons.push(comparison);
   if(!m.pointHistory)m.pointHistory=m.rounds.flatMap(r=>r.comparison?[[...r.comparison.numbers]]:[]).concat(m.point.comparisons.slice(0,-1).map(c=>[...c.numbers]));
@@ -149,10 +160,11 @@ export function dispatch(match,action,rng=Math.random) {
     const count=m.mode === 'point' ? 5 : 1;
     check(Array.isArray(action.ids) && action.ids.length === count && new Set(action.ids).size === count,`请选择 ${count} 张不同的实际卡牌`);
     check(action.ids.every(id => m.inventories[p].some(c => c.id === id)),'只能使用自己实际持有的卡牌');
+    if(m.adventure&&m.mode==='battle')check(action.ids.every(id=>(m.adventure.profiles[id]?.hp??1)>0),'该队员需要休息或恢复后才能参战');
     m.selections[p]=[...action.ids];
     if(m.mode==='battle'){
       const selected=m.inventories[p].find(c=>c.id===action.ids[0]),partnerId=TWIN_PARTNERS[selected.cardId];
-      const partner=partnerId?m.inventories[p].filter(c=>c.cardId===partnerId).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)[0]:null;
+      const partner=partnerId?m.inventories[p].filter(c=>c.cardId===partnerId&&(!m.adventure||(m.adventure.profiles[c.id]?.hp??1)>0)).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)[0]:null;
       m.twinBindings??=[null,null];
       m.twinBindings[p]=partner?{[selected.cardId]:{...selected},[partnerId]:{...partner}}:null;
     }
@@ -218,7 +230,7 @@ export function dispatch(match,action,rng=Math.random) {
   return m;
 }
 export function aiAction(m,p,rng=Math.random) {
-  if (m.phase === 'select') return {type:'select',player:p,ids:shuffled(m.inventories[p],rng).slice(0,m.mode === 'point' ? 5 : 1).map(c => c.id)};
+  if (m.phase === 'select') return {type:'select',player:p,ids:shuffled(m.inventories[p].filter(c=>!m.adventure||m.mode!=='battle'||(m.adventure.profiles[c.id]?.hp??1)>0),rng).slice(0,m.mode === 'point' ? 5 : 1).map(c => c.id)};
   if (m.phase === 'lineup-reveal') return {type:'lineup-ready',player:p};
   if (m.phase === 'between') return {type:'decision',player:p,value:'continue'};
   if (m.phase === 'point') return m.difficulty==='hard'?hardPointAction(m,p,rng):{type:'point',player:p,value:POINT_NUMBERS[randomInt(POINT_NUMBERS.length,rng)]};

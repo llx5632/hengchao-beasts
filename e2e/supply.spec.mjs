@@ -21,7 +21,7 @@ test('无限次单抽、残页结果和保底刷新保存，无重复发奖',asy
   await expect(page.getByRole('button',{name:'抽取一次',exact:true})).toBeEnabled();
   await page.screenshot({path:info.outputPath('supply-results.png'),fullPage:true});await noOverflow(page);
 });
-test('第十次保障获得卡牌，结果与实际收藏一致，概率清单随卡池变化',async({page})=>{
+test('第十次保障获得卡牌，结果与实际收藏一致，仅展示简明抽取规则',async({page},info)=>{
   const value=session();value.supply.streak=9;await openSession(page,value);await enter(page);
   await page.getByRole('button',{name:'抽取一次',exact:true}).click();
   await page.getByRole('button',{name:'查看全部结果',exact:true}).click();
@@ -30,8 +30,13 @@ test('第十次保障获得卡牌，结果与实际收藏一致，概率清单�
   expect(CARDS.some(c=>c.id===result.cardId)).toBe(true);
   expect((await saved(page)).players[0].cards.some(i=>i.id===result.instanceId)).toBe(true);
   await page.locator('.supply-rules summary').click();
-  await expect(page.locator('.supply-probability-list p')).toHaveCount(CARDS.length);
-  await expect(page.locator('.supply-rules')).toContainText('1片 2%');await noOverflow(page);
+  await expect(page.locator('.supply-rules summary')).toHaveText('查看抽取规则');
+  await expect(page.locator('.supply-rules')).toContainText('单抽与十连共用保障进度');
+  await expect(page.locator('.supply-rules')).toContainText('保障不保证高阶或尚未持有的谱印');
+  await expect(page.locator('.supply-probability-list')).toHaveCount(0);
+  await expect(page.locator('.supply-page')).not.toContainText(/[%％]|平均.*片|完整概率|测试收藏仍保留全套/);
+  await page.locator('.supply-rules').scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath('supply-simple-rules.png'),fullPage:true});await noOverflow(page);
 });
 test('按阶位兑换确认、扣费、独立副本与保底不重置',async({page},info)=>{
   const value=session();value.supply.shards=100;value.supply.streak=8;
@@ -99,7 +104,7 @@ test('存档失败不发奖，恢复写入后保存同一结果，刷新不重�
   await openSession(page,value);await enter(page);
   await page.evaluate(()=>{window.originalSupplySet=Storage.prototype.setItem;Storage.prototype.setItem=function(){throw new Error('QuotaExceededError');};});
   await page.getByRole('button',{name:'抽取一次',exact:true}).click();
-  await expect(page.locator('.supply-page')).toContainText('未扣除残页或更改收藏');
+  await expect(page.locator('.supply-page')).toContainText('未扣除补给包、残页或更改收藏');
   expect((await saved(page)).players[0].cards.length).toBe(value.players[0].cards.length);
   await page.evaluate(()=>{Storage.prototype.setItem=window.originalSupplySet;Math.random=()=>0;});
   await page.getByRole('button',{name:'重试保存',exact:true}).click();

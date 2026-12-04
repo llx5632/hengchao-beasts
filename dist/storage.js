@@ -4,7 +4,7 @@ import { normalizePresets } from './roster.js';
 import { normalizeTutorial } from './tutorial.js';
 import { normalizeEasterEgg } from './easter-egg.js';
 import { normalizeVolume, DEFAULT_MUSIC_VOLUME, DEFAULT_EFFECTS_VOLUME } from './audio-settings.js';
-import { normalizeSupply } from './supply.js';
+import { normalizeSupply, migrateSupplyPacks } from './supply.js';
 
 const resolveStorage=storage=>typeof storage==='function'?storage():storage;
 
@@ -12,7 +12,7 @@ const resolveStorage=storage=>typeof storage==='function'?storage():storage;
 export function loadSession(storage){
   let store,hadSavedSession=false;
   try { const saved=JSON.parse(resolveStorage(storage).getItem(SAVE_KEY)); hadSavedSession=saved?.version === 2 && saved.players?.length === 2;store=hadSavedSession?saved:freshSession(); } catch { store=freshSession(); }
-  const sessionUpdated=upgradeSession(store);
+  let sessionUpdated=upgradeSession(store);
   store.difficulty=normalizeDifficulty(store.difficulty);
   store.autoAdvance=store.autoAdvance!==false;
   store.battleCompact=store.battleCompact!==false;
@@ -23,6 +23,7 @@ export function loadSession(storage){
   store.lineupPresets=normalizePresets(store.lineupPresets);
   store.selectionDrafts=store.selectionDrafts&&typeof store.selectionDrafts==='object'&&!Array.isArray(store.selectionDrafts)?store.selectionDrafts:{};
   store.supply=normalizeSupply(store.supply,store.players[0].cards);
+  sessionUpdated=migrateSupplyPacks(store)||sessionUpdated;
   store.tutorial=normalizeTutorial(store.tutorial,!hadSavedSession);
   store.easterEgg=normalizeEasterEgg(store.easterEgg);
   if(store.match)store.match.difficulty=normalizeDifficulty(store.match.difficulty);

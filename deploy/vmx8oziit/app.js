@@ -18,14 +18,23 @@ import { createFeedbackPlayer, matchFeedback, pointResultDelay, POINT_RESULT_PUL
 import { drawSupply, drawTutorialSupply, exchangeCard, toggleSupplyLock, recycleQuote, recycleCards, normalizeSupply, EXCHANGE_COST, recycleGroups, selectRecycleCount, selectRecycleSurplus } from './supply.js';
 import { renderSupply, renderSupplyReveal } from './supply-view.js';
 import { createSupplyPresentation } from './supply-presentation.js';
+import { adventureSceneSnapshot, settleAdventureScene } from './adventure-scene.js';
+import { adventurePointCard } from './adventure-rules.js';
+import { NODE_LABELS } from './adventure.js';
 
 const app=document.querySelector('#app');
 const fresh=freshSession;
 const music=createMusicPlayer();
 const feedback=createFeedbackPlayer(app);
 let {store,hadSavedSession,sessionUpdated}=loadSession(()=>localStorage);
+const adventureRequested=document.body?.dataset?.scene==='adventure';
+const supplyRequested=!adventureRequested&&window.location?.hash==='#supply';
+const adventureScene=adventureRequested&&store.adventure?.status==='encounter';
+const ordinaryMatch=store.match;
+let pendingAdventureExit=null;
+if(adventureScene)store={...store,match:store.adventure.match};
 feedback.setVolume(store.effectsVolume);
-let route=store.match&&!(store.selectionLobby&&canLeaveSelection(store.match)) ? 'match' : 'home', draft=selectionDraft(store.match), filter='全部', owner=0, timer=null, toastTimer=null, previewCardId=null, paused=false;
+let route=supplyRequested?'supply':adventureScene||store.match&&!(store.selectionLobby&&canLeaveSelection(store.match)) ? 'match' : 'home', draft=selectionDraft(store.match), filter='全部', owner=0, timer=null, toastTimer=null, previewCardId=null, paused=false;
 let selectionElement='全部',selectionSort='default',selectionAscending=false,selectedOnly=false,draftOverviewOpen=false;
 let presetsOpen=false,draftNotice=draft.length?'已恢复上次未封存的选卡。':'';
 let diceSaveBlocked=false;
@@ -38,10 +47,17 @@ let eggTimer=null,eggAdvanceAt=0;
 let supplyTab='draw',supplyTier='全部',supplySelected=[],supplyKeep=1,supplyBusy=false,supplyPending=null,supplyAnimate=false;
 let supplyConfirm=null,supplyBatch=false;
 let supplyPresentation=null;
-if(store.tutorial.status==='active')route='tutorial';
-const name=p => store.players[p].name;
-function save(){const saved=saveSession(()=>localStorage,store);storageFailed=!saved;if(saved)diceSaveBlocked=false;else toast('存档未能写入浏览器，当前修改仅保留在本页，刷新可能丢失。');return saved;}
-function saveDraft(){store.match.selectionDraft=[...draft];store.selectionDrafts[store.match.mode]=[...draft];return save();}
+if(!adventureScene&&!supplyRequested&&store.tutorial.status==='active')route='tutorial';
+const name=p => adventureScene?store.match.playerNames[p]:store.players[p].name;
+function save(){const saved=saveSession(()=>localStorage,adventureScene?adventureSceneSnapshot(store,ordinaryMatch):store);storageFailed=!saved;if(saved)diceSaveBlocked=false;else toast('存档未能写入浏览器，当前修改仅保留在本页，刷新可能丢失。');return saved;}
+function saveDraft(){store.match.selectionDraft=[...draft];if(!adventureScene)store.selectionDrafts[store.match.mode]=[...draft];return save();}
+function returnToAdventure(settle=false){
+  const candidate=pendingAdventureExit??(settle?settleAdventureScene(store,ordinaryMatch):adventureSceneSnapshot(store,ordinaryMatch));
+  if(!saveSession(()=>localStorage,candidate)){
+    pendingAdventureExit=candidate;storageFailed=true;render();toast('节点结果尚未保存，请重试保存同一结果后返回路线。');return;
+  }
+  pendingAdventureExit=null;window.location.href='adventure.html';
+}
 function toast(text){const el=document.querySelector('#toast');el.textContent=text;el.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.display='none',4200);}
 function commitSupply(next,{reveal=false}={}){
   // Commit collection and wallet in one storage write, before announcing rewards.
@@ -142,6 +158,7 @@ function showEasterEgg(){
   scheduleAI();scheduleEggFireworks();
 }
 function maybeOpenEasterEgg(){
+  if(adventureScene)return;
   if(route==='tutorial'||store.tutorial.status==='welcome'||document.hidden)return;
   const egg=unlockEasterEgg(store);
   if(egg!==store.easterEgg){store.easterEgg=egg;save();}
@@ -169,7 +186,10 @@ function openCard(id){
 function stateChange(last,field,player){if(!last?.before||!last.after)return '';const before=last.before[field][player],after=last.after[field][player],delta=after-before;if(!delta)return '';const good=field==='hp'?delta>0:delta<0;return `<span class="state-delta ${good?'benefit':'cost'}">${delta>0?'+':''}${delta}</span>`;}
 function battleState(c,state,player,showChanges=false){const last=showChanges?state.last:null;return `<div class="battle-state"><p><span>${name(player)} · 剩余 HP</span><b>${state.hp[player]} / ${c.hp} ${stateChange(last,'hp',player)}</b></p><div class="hp-track"><div class="hp-fill" style="width:${state.hp[player]/c.hp*100}%"></div></div><p><span>本局剩余撤退</span><b>${state.remaining[player]} ${stateChange(last,'remaining',player)}</b></p>${store.match?.status==='active'?battleStatusView(state,player):''}</div>`;}
 function hiddenCard(){return '<div class="hidden-card"><span class="crest">✦</span><p>衡潮谱印</p><small>对方卡牌尚未公开</small></div>';}
-function header(){const active=store.match?.status==='active'&&!canLeaveSelection(store.match);return `<header class="topbar"><button class="brand" data-action="home"><span class="crest">✦</span><span><strong>衡潮群岛</strong><small>THE TIDEBORNE ARCHIPELAGO</small></span></button><nav class="nav" aria-label="主导航"><button data-action="home" class="${route==='home'||route==='match'?'active':''}">${active?'当前对局':'对局大厅'}</button><button data-action="codex" class="${route==='codex'?'active':''}">异兽图鉴</button><button data-action="collection" class="${route==='collection'?'active':''}">我的收藏</button><button data-action="supply" class="${route==='supply'?'active':''}">谱印补给</button><button data-action="help">规则</button></nav>${audioControls()}</header>`;}
+function header(){
+  if(adventureScene)return `<header class="topbar"><div class="brand"><span class="crest">✦</span><span><strong>衡潮群岛</strong><small>群岛冒险 · 第${store.adventure.node.floor}层</small></span></div><nav class="nav" aria-label="冒险节点导航"><button data-action="adventure-map">暂停并返回路线</button><button data-action="help">冒险节点规则</button></nav>${audioControls()}</header>`;
+  const active=store.match?.status==='active'&&!canLeaveSelection(store.match);return `<header class="topbar"><button class="brand" data-action="home"><span class="crest">✦</span><span><strong>衡潮群岛</strong><small>THE TIDEBORNE ARCHIPELAGO</small></span></button><nav class="nav" aria-label="主导航"><button data-action="home" class="${route==='home'||route==='match'?'active':''}">${active?'当前对局':'对局大厅'}</button><a href="adventure.html">冒险模式</a><button data-action="codex" class="${route==='codex'?'active':''}">异兽图鉴</button><button data-action="collection" class="${route==='collection'?'active':''}">我的收藏</button><button data-action="supply" class="${route==='supply'?'active':''}">谱印补给</button><button data-action="help">规则</button></nav>${audioControls()}</header>`;
+}
 function audioControls(){
   return `<div class="audio-controls">
     <button type="button" class="audio-disclosure" data-action="audio-menu" aria-label="音频设置" aria-expanded="${audioMenuOpen}" aria-controls="audio-options"><span aria-hidden="true">🔊</span></button>
@@ -208,7 +228,10 @@ function catalog(){return renderCatalog({isCollection:route==='collection',playe
 function scoreboard(m){return `<div class="scoreboard"><div class="player"><strong>${name(0)}</strong><span class="badge">${m.controls[0]==='ai'?'AI 代出':'本地玩家'}</span><small>持有 <span data-card-count="0">${m.inventories[0].length}</span> 张${m.mode==='point'?` · 已胜 ${m.scores[0]} 小局`:''}</small></div><div class="score">${m.mode==='point'?`${m.scores[0]}<span>:</span>${m.scores[1]}`:'VS'}</div><div class="player"><strong>${name(1)}</strong><span class="badge">AI 对手 · ${DIFFICULTIES[normalizeDifficulty(m.difficulty)].label}</span><small>持有 <span data-card-count="1">${m.inventories[1].length}</span> 张${m.mode==='point'?` · 已胜 ${m.scores[1]} 小局`:''}</small></div></div>`;}
 function track(m,p=0){return `<div class="round-track">${[0,1,2,3,4].map(i=>{const r=m.rounds[i];return `<div class="round-cell"><small>第 ${i+1} 小局</small><b class="${r?.kind==='win'?(r.winner===p?'win':'loss'):''}">${!r?'—':r.kind==='same'?'＝':r.winner===p?'√':'×'}</b><span>${!r?'未进行':r.kind==='same'?'同卡跳过':r.winner===p?'获胜':'失利'}</span></div>`;}).join('')}</div>`;}
 function battleBoard(m){const side=p=>{const c=CARD[m.battle.cards[p]];const visual=store.battleCompact?`<button class="combat-card" data-action="zoom" data-card="${c.id}" aria-label="放大${c.name}完整卡面"><img src="${c.art}" alt="${c.name}卡面缩略图"><span><strong>${c.name}</strong><small>${c.element} · ${c.tier} · 点击查看完整卡面</small></span></button>`:playedCard(c);return `<div class="battle-combatant" data-feedback-side="${p}">${visual}${battleState(c,m.battle,p,['battle-turn','finished'].includes(m.phase)&&!battleEndedBySurrender(m))}</div>`;};return `<div class="board ${store.battleCompact?'compact-board':''}" aria-label="双方战斗状态">${side(0)}<span class="versus">VS</span>${side(1)}</div>`;}
-function pointBoard(m,p,both=false){return `<div class="board"><div data-feedback-side="0">${both||p===0?playedCard(CARD[m.point.cards[0].cardId]):hiddenCard()}</div><span class="versus">VS</span><div data-feedback-side="1">${both||p===1?playedCard(CARD[m.point.cards[1].cardId]):hiddenCard()}</div></div>`;}
+function pointBoard(m,p,both=false){
+  const side=q=>both||p===q?`${playedCard(CARD[m.point.cards[q].cardId])}${m.adventure?`<p class="footnote">拼点最大HP比较值：${adventurePointCard(m,m.point.cards[q],q).hp}（满状态＋冒险强化）</p>`:''}`:hiddenCard();
+  return `<div class="board"><div data-feedback-side="0">${side(0)}</div><span class="versus">VS</span><div data-feedback-side="1">${side(1)}</div></div>`;
+}
 function lineupPreview(m){
   const canConfirm=m.controls[0]==='human'&&!m.lineupReady[0];
   return `<section class="lineup-preview"><div class="panel center"><div class="eyebrow">先公开阵容 · 再分别打乱</div><h2>双方五张出战牌已公开</h2><p>出战卡已封存，不能更换。你可以查看、放大双方卡牌，了解各自阵容后再开始。</p><p>下方排列不代表出场顺序；确认后才会洗牌，每小局仍只直接展示自己的当前卡。</p></div>${m.lineups.map((cards,p)=>`<section class="lineup-side" aria-label="${name(p)}的公开阵容"><div class="section-heading"><h3>${name(p)} · 五张出战牌</h3><span class="badge">${m.lineupReady[p]?'已确认':'待确认'}</span></div><div class="lineup-grid">${cards.map(i=>`<figure>${playedCard(CARD[i.cardId])}<figcaption><strong>${CARD[i.cardId].name}</strong><span>${CARD[i.cardId].element} · ${CARD[i.cardId].tier}</span></figcaption></figure>`).join('')}</div></section>`).join('')}<div class="sticky-action"><span>${canConfirm?'确认后分别洗牌，出场顺序保密。':m.lineupReady[0]?'你已确认阵容，等待对方确认。':'AI 正在确认阵容。'}</span>${canConfirm?btn('已了解阵容，打乱并继续','lineup-ready'):''}</div></section>`;
@@ -234,6 +257,13 @@ function actionFeedback(m){
   return `<div class="action-feedback" role="status"><strong>${name(last.player)} · ${esc(headline)}</strong>${changes?`<div class="change-list">${changes}</div>`:''}<details class="combat-details"><summary>查看本次结算详情</summary><p>${esc(last.text)}</p></details></div>`;
 }
 function selectionPreview(m,p){const c=CARD[previewCardId]&&m.inventories[p].some(i=>i.cardId===previewCardId)?CARD[previewCardId]:CARD[m.inventories[p][0].cardId];return `<aside class="selection-preview" aria-label="选卡预览"><div class="eyebrow">出战前预览</div><div class="preview-overview">${playedCard(c)}<div><h3>${c.name}</h3><p>${c.tier} · ${c.element}属性 · 克制${BEATS[c.element]}<br>基础 HP <b>${c.hp}</b><br>基础撤退 <b>${c.retreat}</b><br>${c.height}m / ${c.weight}kg</p></div></div><div class="reading-skills">${c.skills.map(s=>`<div><strong>${s.name}</strong><p>${skillText(s)}</p></div>`).join('')}</div><p class="preview-story">${c.story}</p>${m.mode==='battle'&&TWIN_PARTNERS[c.id]?`<p class="skill-notice">${m.inventories[p].some(i=>i.cardId===TWIN_PARTNERS[c.id])?`已持有${CARD[TWIN_PARTNERS[c.id]].name}，封存时绑定一张伙伴谱印；相转继承伤势，战败只失去当前形态。`:`缺少${CARD[TWIN_PARTNERS[c.id]].name}，本场${c.skills.find(s=>s.effect==='twin-shift').name}不可用。`}</p>`:''}<small class="subtle">点击卡面可放大；预览不会提交出战卡。</small></aside>`;}
+function selectionCard(m,instance,p){
+  let view=card(CARD[instance.cardId],{instance:instance.id,selected:draft.includes(instance.id)});
+  if(!m.adventure)return view;
+  const profile=m.adventure.profiles[instance.id],def=CARD[instance.cardId];
+  if(m.mode==='battle'&&profile.hp<=0)view=view.replace('<button ','<button disabled ');
+  return view+`<p class="footnote">冒险HP ${profile.hp}/${def.hp} · 技能强化 ${profile.damage.join('/')} · 开场护盾${profile.shield+(m.adventure.teamShield[p]??0)} · 拼点HP比较值${adventurePointCard(m,instance,p).hp}</p>`;
+}
 function selectionTools(m,p,visible){
   const hidden=draft.filter(id=>!visible.some(i=>i.id===id)).length;
   return `<section class="selection-tools" aria-label="选卡筛选与排序"><div class="toolbar">${['全部',...ELEMENTS].map(e=>btn(e==='全部'?'全部属性':e,'selection-element',`ghost small ${selectionElement===e?'active':''}`,`data-value="${e}" aria-label="${e==='全部'?'全部属性':`筛选${e}属性`}" aria-pressed="${selectionElement===e}"`)).join('')}</div><div class="selection-sort-row"><label for="selection-sort">排序<select id="selection-sort" data-action="selection-sort">${SELECTION_SORTS.map(o=>`<option value="${o.id}" ${selectionSort===o.id?'selected':''}>${o.label}</option>`).join('')}</select></label>${btn(selectionAscending?'从小到大 ↑':'从大到小 ↓','selection-direction','ghost small',selectionSort==='default'?'disabled':'')}<label class="selection-check"><input type="checkbox" data-action="selection-only" ${selectedOnly?'checked':''}>只看已选</label>${btn('清除筛选','selection-clear','ghost small')}</div><p>显示 ${visible.length} / ${m.inventories[p].length} 张${hidden?` · 已选的 ${hidden} 张被筛选隐藏，仍保留在阵容中`:''}</p></section>`;
@@ -257,6 +287,9 @@ function skillButton(battle,p,skill,index){
   }
   if(!skillAvailable(battle,p,index))return `<button class="skill-button" disabled aria-label="${skill.name}不可用：${skillUnavailableReason(battle,p,index)}"><em>—</em><strong>${skill.name}</strong><span class="skill-base">基础：${skillText(skill)}</span><span class="skill-notice">${skillUnavailableReason(battle,p,index)}</span></button>`;
   const actual=previewSkill(battle,p,index),b=actual.breakdown,notes=[];
+  if(b.adventureBonus)notes.push(`本次冒险强化＋${b.adventureBonus}直接伤害，只在本次冒险有效。`);
+  if(b.affinity>1)notes.push(`冒险属性克制：技能直接伤害×${b.affinity}，不直接判胜。`);
+  if(battle.adventure&&(actual.transformed||actual.evolved))notes.push('转换／进化后HP同时受关联队员既有伤势限制；两个实际副本均计本次参战。');
   if(b.vulnerabilityMultiplier!==1)notes.push(`对方散热开鳞，本次技能直接伤害×${b.vulnerabilityMultiplier}；0扣血也消费1次，剩余${actual.cooling[1-p]}次。`);
   if(skill.effect==='shield-strike')notes.push(`先消耗普通护盾 ${battle.shield?.[p]??0} → 0，实际消耗${actual.shieldSpent}×2，追加${actual.shieldBonus}（最多70）；无盾不强化。代价不返还，已转化的盾不能抵挡反刺；封伤和伏印不可转化。`);
   if(skill.effect==='leaf-shield'&&!actual.effectSkipped)notes.push(actual.shieldGranted?'无护盾，伤害与必要死亡反应后取得一次性叶盾35；可保留防护或下次转攻。':`已有普通护盾${actual.ownShield}，保留原值，不替换、不补足。`);
@@ -311,7 +344,8 @@ function skillButton(battle,p,skill,index){
   const afterShield=Math.max(0,b.afterReduction-b.blocked);
   const immediate=afterShield-b.directDeferred;
   const baseCalculation=`基础${b.base}${b.percentBonus?`＋最大HP追加${b.percentBonus}`:''}${b.bonus-b.percentBonus?`＋强化${b.bonus-b.percentBonus}`:''}`;
-  const calculation=`${['max-hp','retreat-trade','shield-strike','declared-strike'].includes(skill.effect)&&(b.elementMultiplier!==1||b.multiplier!==1||b.vulnerabilityMultiplier!==1)?`（${baseCalculation}）`:baseCalculation}${b.elementMultiplier!==1?`×属性倍率${b.elementMultiplier}`:''}${b.multiplier!==1?'×削弱75%':''}${b.vulnerabilityMultiplier!==1?`×散热${b.vulnerabilityMultiplier}`:''}${b.multiplier!==1||b.vulnerabilityMultiplier!==1?`→统一向下取整${b.afterReduction}`:''}${b.blocked?`－护盾${b.blocked}`:''}${b.directDeferred?`－暂存${b.directDeferred}`:''}＝${immediate}${actual.damage<immediate?`；实际直接扣血受剩余HP限制为${actual.damage}`:''}${b.directSettled?`；旧伤另扣${b.directSettled}`:''}`;
+  const grouped=b.affinity>1||['max-hp','retreat-trade','shield-strike','declared-strike'].includes(skill.effect)&&(b.elementMultiplier!==1||b.multiplier!==1||b.vulnerabilityMultiplier!==1);
+  const calculation=`${grouped?`（${baseCalculation}）`:baseCalculation}${b.elementMultiplier!==1?`×属性倍率${b.elementMultiplier}`:''}${b.affinity>1?`×冒险克制${b.affinity}`:''}${b.multiplier!==1?'×削弱75%':''}${b.vulnerabilityMultiplier!==1?`×散热${b.vulnerabilityMultiplier}`:''}${b.multiplier!==1||b.vulnerabilityMultiplier!==1||b.affinity>1?`→统一向下取整${b.afterReduction}`:''}${b.blocked?`－护盾${b.blocked}`:''}${b.directDeferred?`－暂存${b.directDeferred}`:''}＝${immediate}${actual.damage<immediate?`；实际直接扣血受剩余HP限制为${actual.damage}`:''}${b.directSettled?`；旧伤另扣${b.directSettled}`:''}`;
   return `<div class="skill-choice"><button class="skill-button" data-action="attack" data-skill="${index}" aria-label="${skill.name}：${impact}${notes.length?'，'+notes.join(' '):''}"><em>${actual.damage}<small>实际直接伤害</small></em><strong>${skill.name}</strong><span class="skill-actual">${impact}</span><span class="skill-projection">对方最终HP：${battle.hp[1-p]} → ${actual.targetHp} · 自己最终HP：${battle.hp[p]} → ${actual.ownHp}</span>${statePreview.length?`<span class="skill-state-preview">${statePreview.map(text=>`<span>${esc(text)}</span>`).join('')}</span>`:''}${actual.selfDefeat?'<span class="skill-notice risk">警告：本次行动结束后自己战败，判负失卡</span>':actual.draw?'<span class="skill-notice">本次平局，双方保卡</span>':actual.lethal?'<span class="skill-notice lethal">本次可击败对方</span>':''}</button><details class="combat-details"><summary>查看${skill.name}的规则与计算</summary><span class="skill-base">基础：${skillText(skill)}</span><span class="skill-actual">${impact}</span><span class="skill-projection">${calculation}<br>对方最终HP：${battle.hp[1-p]} → ${actual.targetHp}${skill.effect==='shield-strike'||skill.effect==='leaf-shield'||skill.effect==='max-hp'||skill.effect==='heal'||skill.effect==='drain'||actual.burnDamage[p]||actual.deathDamage[p]||actual.reviveTriggered[p]||actual.reflectTriggered.some(Boolean)?` · 自己最终HP：${battle.hp[p]} → ${actual.ownHp}`:''}</span>${notes.map(note=>`<span class="skill-notice ${actual.selfDefeat?'risk':actual.lethal?'lethal':''}">${note}</span>`).join('')}</details></div>`;
 }
 function retreatButton(b,p){
@@ -326,7 +360,7 @@ function privateTurn(m,p){
     const count=m.mode==='point'?5:1;
     const visible=selectionCards(m.inventories[p],{element:selectionElement,sort:selectionSort,ascending:selectionAscending,selectedOnly,selectedIds:draft});
     const metric=selectionSort==='default'?null:METRICS[Number(selectionSort)];
-    return `<div class="secret-heading"><h3>${name(p)} · 选择 ${count} 张出战卡</h3><span class="subtle">秘密选择 · 每张实际卡独立使用</span></div>${selectionTools(m,p,visible)}${draftOverview(m,p,count)}${presetTools(m,p,count)}<div class="selection-layout"><div>${visible.length?`<div class="collection-grid selection-grid">${visible.map(i=>`<div class="selection-tile">${card(CARD[i.cardId],{instance:i.id,selected:draft.includes(i.id)})}${metric?`<small class="selection-sort-value">${metric.name}<strong>${metric.read(CARD[i.cardId])}${metric.unit}</strong></small>`:''}${btn('预览技能','preview-card','ghost small',`data-card="${i.cardId}" aria-label="预览${CARD[i.cardId].name}技能"`)}</div>`).join('')}</div>`:`<div class="selection-empty"><p>当前筛选下没有卡牌。</p>${btn('清除筛选，查看全部卡牌','selection-clear','ghost')}</div>`}</div>${selectionPreview(m,p)}</div><div class="sticky-action"><span>已选 <b>${draft.length} / ${count}</b> 张${m.mode==='point'?'，封存后先公开双方阵容，再洗牌':''}</span>${btn('封存出战卡','submit-cards','',draft.length!==count?'disabled':'')}</div>`;
+    return `<div class="secret-heading"><h3>${name(p)} · 选择 ${count} 张出战卡</h3><span class="subtle">秘密选择 · 每张实际卡独立使用</span></div>${selectionTools(m,p,visible)}${draftOverview(m,p,count)}${presetTools(m,p,count)}<div class="selection-layout"><div>${visible.length?`<div class="collection-grid selection-grid">${visible.map(i=>`<div class="selection-tile">${selectionCard(m,i,p)}${metric?`<small class="selection-sort-value">${metric.name}<strong>${metric.read(CARD[i.cardId])}${metric.unit}</strong></small>`:''}${btn('预览技能','preview-card','ghost small',`data-card="${i.cardId}" aria-label="预览${CARD[i.cardId].name}技能"`)}</div>`).join('')}</div>`:`<div class="selection-empty"><p>当前筛选下没有卡牌。</p>${btn('清除筛选，查看全部卡牌','selection-clear','ghost')}</div>`}</div>${selectionPreview(m,p)}</div><div class="sticky-action"><span>已选 <b>${draft.length} / ${count}</b> 张${m.mode==='point'?'，封存后先公开双方阵容，再洗牌':''}</span>${btn('封存出战卡','submit-cards','',draft.length!==count?'disabled':'')}</div>`;
   }
   if(m.phase==='lineup-reveal')return lineupPreview(m);
   if(m.phase==='between'){
@@ -351,7 +385,7 @@ function comparisonView(comparison,pending=false){
 }
 function sharedTurn(m){
   if(m.phase==='lineup-reveal')return lineupPreview(m);
-  if(m.phase==='battle-reveal')return `${battleBoard(m)}<section class="panel center"><h3>双方亮牌 · 互不克制</h3><p>独立对局状态已初始化为满血和基础撤退点数。</p>${btn('开始猜拳','advance')}</section>`;
+  if(m.phase==='battle-reveal')return `${battleBoard(m)}<section class="panel center"><h3>${m.adventure?'双方亮牌 · 冒险挑战':'双方亮牌 · 互不克制'}</h3><p>${m.adventure?'沿用冒险伤势与本次强化，临时状态已重置；属性克制直接伤害×1.5。':'独立对局状态已初始化为满血和基础撤退点数。'}</p>${btn('开始猜拳','advance')}</section>`;
   if(m.phase==='rps-result')return `${battleBoard(m)}<section class="panel center"><h3 data-reveal-step="outcome">猜拳揭晓 · ${name(m.battle.actor)} 获胜</h3>${rpsResult(m)}${btn(m.battle.actor===0&&m.controls[0]==='human'?'选择本次行动':'进入胜者行动','advance')}</section>`;
   if(m.phase==='rps-tie')return `${battleBoard(m)}<section class="panel center"><h3 data-reveal-step="outcome">猜拳平手 · 重新出拳</h3>${rpsResult(m)}${btn('重新猜拳','advance')}</section>`;
   if(m.phase==='battle-turn')return `${battleBoard(m)}<section class="panel center"><h3>${name(m.battle.last.player)} 的行动结束</h3>${rpsResult(m)}${actionFeedback(m)}${btn('进入下一轮猜拳','advance')}</section>`;
@@ -378,7 +412,7 @@ function pointRoundResult(m){
 }
 function finalView(m){
   const transfers=m.transfers.map(t=>`${name(t.from)} → ${name(t.to)}：${CARD[t.cardId].name}（${t.reason}）`);
-  return `<section class="panel center"><div class="eyebrow">ENCOUNTER COMPLETE · 对局已结算</div><div data-match-outcome><div class="result-title ${m.winner===null?'draw':''}">${m.reason?.startsWith('撤退成功')?'撤退成功，双方保卡':m.winner===null?'整场平局':`${name(m.winner)} 胜利`}</div><p data-feedback-result>${esc(m.reason)}${m.winner!==null?`<br>${name(1-m.winner)} 失败`:''}</p></div>${m.mode==='point'?`${track(m,0)}<p class="footnote">以上 √ / × 以${name(0)}视角显示；${name(1)}的胜负相反。＝ 代表同卡跳过。</p>`:`${battleBoard(m)}${rpsResult(m)}${actionFeedback(m)}`}<div class="transfer-list" data-match-outcome data-feedback-transfer>${transfers.length?transfers.map(esc).join('<br>'):'本场没有发生卡牌转移，双方保留原卡。'}</div><div class="toolbar" style="justify-content:center">${btn('返回对局大厅','finish-home')}${btn('查看收藏','finish-collection','ghost')}</div></section>`;
+  return `<section class="panel center"><div class="eyebrow">ENCOUNTER COMPLETE · 对局已结算</div><div data-match-outcome><div class="result-title ${m.winner===null?'draw':''}">${m.reason?.startsWith('撤退成功')?'撤退成功，双方保卡':m.winner===null?'整场平局':`${name(m.winner)} 胜利`}</div><p data-feedback-result>${esc(m.reason)}${m.winner!==null?`<br>${name(1-m.winner)} 失败`:''}</p></div>${m.mode==='point'?`${track(m,0)}<p class="footnote">以上 √ / × 以${name(0)}视角显示；${name(1)}的胜负相反。＝ 代表同卡跳过。</p>`:`${battleBoard(m)}${rpsResult(m)}${actionFeedback(m)}`}<div class="transfer-list" data-match-outcome data-feedback-transfer>${transfers.length?transfers.map(esc).join('<br>'):'本场没有发生卡牌转移，双方保留原卡。'}</div><div class="toolbar" style="justify-content:center">${adventureScene?btn('结算节点并返回路线','adventure-settle'):`${btn('返回对局大厅','finish-home')}${btn('查看收藏','finish-collection','ghost')}`}</div></section>`;
 }
 function flowOptions(){return {autoAdvance:store.autoAdvance,paused,dialogOpen:!!document.querySelector('dialog[open], .log[open], .lineup-reference[open], .combat-details[open]'),hidden:document.hidden};}
 function flowControls(m){
@@ -397,9 +431,9 @@ function matchView(){
   const publicMatch=pointPresentation?.match===m?pointPresentation.before:m;
   const myTurn=expectedPlayers(m).includes(0)&&m.controls[0]==='human';
   const battleView=m.mode==='battle'&&m.battle;
-  const tools=(canLeaveSelection(m)?btn('返回对局大厅','home','ghost small'):'')+(battleView?btn(store.battleCompact?'切换完整视图':'切换紧凑视图','battle-layout','ghost small',`aria-pressed="${store.battleCompact}"`):'')+(m.status==='active'?btn(m.controls[0]==='ai'?'恢复自己操作':'暂离 / AI代出','control','ghost small')+(battleView?btn('投降','battle-surrender','danger small'):''):'');
+  const tools=(!adventureScene&&canLeaveSelection(m)?btn('返回对局大厅','home','ghost small'):'')+(battleView?btn(store.battleCompact?'切换完整视图':'切换紧凑视图','battle-layout','ghost small',`aria-pressed="${store.battleCompact}"`):'')+(m.status==='active'?btn(m.controls[0]==='ai'?'恢复自己操作':'暂离 / AI代出','control','ghost small')+(battleView?btn('投降','battle-surrender','danger small'):''):'');
   const content=m.status==='finished'?finalView(m):pointRoundPending(m)?pointRoundResult(m):myTurn?privateTurn(m,0):sharedTurn(m);
-  return `<main class="wrap ${battleView?'battle-match':'point-match'} ${battleView&&store.battleCompact?'compact':''}"><div class="match-head"><div><div class="eyebrow">${m.mode==='battle'?'相性决斗 / BATTLE':'衡量试炼 / POINT DUEL'}</div><h2>${m.status==='finished'?'对局结果':m.mode==='battle'?'相性决斗':m.phase==='lineup-reveal'?'衡量试炼 · 阵容展示':`衡量试炼 · ${Math.min(m.phase==='round-result'?m.round:m.round+1,5)} / 5`}</h2></div><div class="match-tools">${tools}</div></div>${scoreboard(publicMatch)}${flowControls(m)}${battleView&&store.battleCompact&&m.status==='active'?`<div class="combat-layout">${content}</div>`:content}${lineupReference(publicMatch)}<details class="log" ${readingOpen.log?'open':''}><summary>查看已公开的对局记录（${publicMatch.history.length}）</summary><ol>${publicMatch.history.map(t=>`<li>${esc(t)}</li>`).join('')}</ol></details></main>`;
+  return `<main class="wrap ${battleView?'battle-match':'point-match'} ${battleView&&store.battleCompact?'compact':''}"><div class="match-head"><div><div class="eyebrow">${m.mode==='battle'?'相性决斗 / BATTLE':'衡量试炼 / POINT DUEL'}</div><h2>${m.status==='finished'?'对局结果':m.mode==='battle'?'相性决斗':m.phase==='lineup-reveal'?'衡量试炼 · 阵容展示':`衡量试炼 · ${Math.min(m.phase==='round-result'?m.round:m.round+1,5)} / 5`}</h2></div><div class="match-tools">${tools}</div></div>${adventureScene?`<div class="banner" role="status"><strong>冒险第${store.adventure.node.floor}层 · ${NODE_LABELS[store.adventure.node.type]}</strong><span>${esc(store.adventure.enemyBuff)} · 赢失卡仅影响本次小队</span></div>`:''}${scoreboard(publicMatch)}${flowControls(m)}${battleView&&store.battleCompact&&m.status==='active'?`<div class="combat-layout">${content}</div>`:content}${lineupReference(publicMatch)}<details class="log" ${readingOpen.log?'open':''}><summary>查看已公开的对局记录（${publicMatch.history.length}）</summary><ol>${publicMatch.history.map(t=>`<li>${esc(t)}</li>`).join('')}</ol></details></main>`;
 }
 const hasRevealSequence=cues=>cues.some(({kind})=>kind==='rps-hands'||kind==='point-numbers');
 function presentPointResult(before,match,cues,destination){
@@ -455,6 +489,10 @@ function revealPointResult(cues){
   feedback.show(cues,()=>store.effectsEnabled);
 }
 function render({resetReading=false,cues=[],showCards=false}={}){
+  if(!adventureScene&&window.history?.replaceState){
+    const hash=route==='supply'?'#supply':'';
+    if(window.location.hash!==hash)window.history.replaceState(null,'',window.location.pathname+window.location.search+hash);
+  }
   feedback.clear();
   syncMusic();
   if(resetReading)readingOpen={log:false,lineup:false};
@@ -475,11 +513,11 @@ function send(action){
     const before=store.match;
     store.match=dispatch(before,action);
     const cues=presentPointResult(before,store.match,matchFeedback(before,store.match),'match');
-    store.players.forEach((p,i)=>p.cards=structuredClone(store.match.inventories[i]));
+    if(!adventureScene)store.players.forEach((p,i)=>p.cards=structuredClone(store.match.inventories[i]));
     draft=selectionDraft(store.match);
     if(store.match.phase!=='select'||store.match.selections[0]!==null){
       delete store.match.selectionDraft;
-      delete store.selectionDrafts[store.match.mode];
+      if(!adventureScene)delete store.selectionDrafts[store.match.mode];
       draftNotice='';
     }
     if(!save()&&(before.phase==='dice-choice'||store.match.phase==='dice-choice')){
@@ -503,7 +541,7 @@ function scheduleAI(){
     pointCountdown.remaining=Math.max(0,pointCountdown.deadline-Date.now());
     pointCountdown.deadline=null;
   }
-  if(diceSaveBlocked)return;
+  if(diceSaveBlocked||pendingAdventureExit)return;
   const m=store.match;
   if(route!=='match')return;
   if(pointPresentation?.match===m)return;
@@ -593,6 +631,10 @@ document.addEventListener('click',event=>{
   if(event.isTrusted)syncMusic(true);
   if(!target||target.disabled)return;
   const a=target.dataset.action,m=store.match,p=0;
+  if(pendingAdventureExit&&!['retry-save','close-dialog','close-card','zoom'].includes(a))return toast('请先重试保存节点结果。');
+  if(adventureScene&&a==='adventure-map')return returnToAdventure();
+  if(adventureScene&&a==='adventure-settle')return returnToAdventure(true);
+  if(adventureScene&&a==='help'){modal('冒险节点规则','<p>本节点使用现有战斗／拼点场景，AI固定高难度。克制只使技能直接伤害×1.5，不直接判胜；战斗HP沿用冒险伤势，临时状态重新初始化。</p><p>拼点仍按五小局与六项数值比较，冒险比较强化单独显示；无论是否上场均算一次休息。双生／进化只检查本次小队。</p><p>赢失卡只影响本次冒险小队。挑战结束后点击“结算节点并返回路线”；暂停返回不结算、不放弃。途中卡不带出，通关1包，每包一次现有抽取。</p>');return;}
   if(a==='supply-skip'){feedback.stopAudio();supplyPresentation?.skip();return;}
   if(a==='supply-next'){supplyPresentation?.next();return;}
   if(supplyPresentation)return;
@@ -662,6 +704,7 @@ document.addEventListener('click',event=>{
   if(a==='close-card'){document.querySelector('#card-dialog').close();return;}
   if(a==='dismiss-release'){delete store.releaseNotice;save();render();return;}
   if(a==='retry-save'){
+    if(pendingAdventureExit)return returnToAdventure();
     if(supplyPending){const {candidate,reveal}=supplyPending;return commitSupply(candidate,{reveal});}
     const saved=save();
     const cues=saved?pendingDiceFeedback:[];
@@ -745,6 +788,7 @@ document.addEventListener('click',event=>{
     const supply=store.supply,presets=store.lineupPresets,compact=store.battleCompact,tutorial=store.tutorial,musicEnabled=store.musicEnabled,effectsEnabled=store.effectsEnabled;clearTimeout(eggTimer);store=fresh({laboratory:true});store.easterEgg=null;store.supply=normalizeSupply(supply,store.players[0].cards);store.lineupPresets=presets;store.battleCompact=compact;store.tutorial=tutorial;store.musicEnabled=musicEnabled;store.effectsEnabled=effectsEnabled;store.selectionDrafts={};store.selectionLobby=false;draft=[];draftNotice='';route='home';save();document.querySelector('#dialog').close();render();return;
   }
   if(a==='choose-card'){
+    if(m.adventure&&m.mode==='battle'&&m.adventure.profiles[target.dataset.instance]?.hp<=0)return toast('该队员需要休息或恢复后才能参战。');
     const id=target.dataset.instance,count=m.mode==='point'?5:1;
     const restoreFocus=document.activeElement===target;
     previewCardId=m.inventories[p].find(i=>i.id===id)?.cardId;
@@ -833,7 +877,8 @@ document.addEventListener('keydown',event=>{
 document.addEventListener('toggle',event=>{if(!event.target.isConnected)return;if(event.target.matches?.('.preset-list')){presetsOpen=event.target.open;return;}if(event.target.matches?.('.draft-overview')){draftOverviewOpen=event.target.open;return;}if(event.target.matches?.('.combat-details')){scheduleAI();return;}if(event.target.matches?.('.log, .lineup-reference')){readingOpen[event.target.matches('.log')?'log':'lineup']=event.target.open;scheduleAI();}},true);
 if(sessionUpdated||!hadSavedSession)save();
 render();
-if(store.tutorial.status==='welcome')welcomeTutorial();
+if(adventureRequested&&!adventureScene)window.location.replace('adventure.html');
+else if(!adventureScene&&!supplyRequested&&store.tutorial.status==='welcome')welcomeTutorial();
 else maybeOpenEasterEgg();
 
 function diceTurn(m){

@@ -5,6 +5,9 @@ import * as supplyPresentation from '../../dist/supply-presentation.js';
 import * as ui from '../../dist/ui.js';
 import * as cardView from '../../dist/card-view.js';
 import * as catalogView from '../../dist/catalog-view.js';
+import * as adventureSceneModule from '../../dist/adventure-scene.js';
+import * as adventureRules from '../../dist/adventure-rules.js';
+import {NODE_LABELS} from '../../dist/adventure.js';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import * as data from '../../dist/data.js';
@@ -25,7 +28,7 @@ import {createFeedbackPlayer,matchFeedback,pointResultDelay,POINT_RESULT_PULSE_M
 // Only details/dialog behavior used by these regressions is represented here;
 // layout and normal interaction are checked separately in the browser.
 const source=(await readFile(new URL('../../dist/app.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'');
-export function appHarness(saved=null) {
+export function appHarness(saved=null,{adventureScene=false}={}) {
   const listeners={},timers=new Map(),nodes=new Map(),storage=new Map();
   if(saved)storage.set(session.SAVE_KEY,JSON.stringify(saved));
   let sequence=0,blocked=false,html='',renders=0,clock=1000000;
@@ -43,19 +46,19 @@ export function appHarness(saved=null) {
       for(const cls of classes)nodes.set(`.${cls}`,node);
     }
   }};
-  const document={hidden:false,querySelector(selector){
+  const document={body:{dataset:{scene:adventureScene?'adventure':''}},hidden:false,querySelector(selector){
     const fixed={'#app':app,'#toast':toast,'#dialog':dialogs[0],'#card-dialog':dialogs[1],'#easter-egg-dialog':dialogs[2],'#preset-name':input};
     if(selector in fixed)return fixed[selector];
     if(selector==='dialog[open], .log[open], .lineup-reference[open], .combat-details[open]')return dialogs.find(d=>d.open)??['.log','.lineup-reference','.combat-details'].map(s=>nodes.get(s)).find(n=>n?.open)??null;
     if(selector==='.flow-controls [role="status"]')return html.includes('class="flow-controls"')?status:null;
     return nodes.get(selector)??null;
   },querySelectorAll(){return [];},addEventListener(name,handler){listeners[name]=handler;}};
-  const context=vm.createContext({...data,...engine,...session,...ai,...flow,...selection,...combat,...roster,...tutorial,...tutorialUI,...easterEgg,...storageModule,...ui,...cardView,...catalogView,...supply,...supplyView,...supplyPresentation,
+  const context=vm.createContext({...data,...engine,...session,...ai,...flow,...selection,...combat,...roster,...tutorial,...tutorialUI,...easterEgg,...storageModule,...ui,...cardView,...catalogView,...supply,...supplyView,...supplyPresentation,...adventureSceneModule,...adventureRules,NODE_LABELS,
     Date:class extends Date{static now(){return clock;}},
     structuredClone,crypto,console,document,createMusicPlayer,createFeedbackPlayer,matchFeedback,pointResultDelay,POINT_RESULT_PULSE_MS,
     localStorage:{getItem:key=>storage.get(key)??null,setItem(key,value){if(blocked)throw new Error('QuotaExceededError');storage.set(key,value);}},
     setTimeout(callback,delay){const id=++sequence;timers.set(id,{callback,delay});return id;},clearTimeout(id){timers.delete(id);},
-    window:{scrollTo(){}},matchMedia(){return {matches:false};}
+    window:{scrollTo(){},location:{href:'',replace(href){this.href=href;}}},matchMedia(){return {matches:false};}
   });
   vm.runInContext(source,context);
   return {
