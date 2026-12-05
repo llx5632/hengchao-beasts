@@ -1,16 +1,17 @@
 import {CARD,ELEMENTS} from './data.js';
 import {loadSession,saveSession} from './storage.js';
-import {createFeedbackPlayer} from './feedback.js';
 import {cardInfo} from './card-view.js';
 import {esc,btn} from './ui.js';
 import {createAdventure,availableNodes,adventureHp,enterAdventureNode,takeAdventureReward,useAdventurePotion,abandonAdventure,awardAdventurePack,claimAdventureBonus,NODE_LABELS,REWARD_LABELS,teamRewardLabel,teamBonuses,takeAdventureCard,buyAdventureItem,leaveAdventureMerchant} from './adventure.js';
 import {renderRoutePanel,highlightRoute,MAP_ROW_HEIGHT} from './adventure-map-view.js';
 import {supplyPackCount} from './supply.js';
+import {adventureFeedbackCues,createAdventureFeedback,consumeAdventureFeedback} from './adventure-feedback.js';
 
 const app=document.querySelector('#app'),dialog=document.querySelector('#card-dialog'),confirm=document.querySelector('#confirm-dialog');
 let {store,sessionUpdated}=loadSession(()=>localStorage),draft=[],pending=null,error='',element='全部',query='',previewNode=null,lastPosition=null,mapExpanded=false;
 if(sessionUpdated&&!saveSession(()=>localStorage,store))error='进度更新尚未保存，请稍后重试。';
-const feedback=createFeedbackPlayer(app);feedback.setVolume(store.effectsVolume);
+const journeyFeedback=createAdventureFeedback(app,()=>store);
+let travelling=false;
 const homeURL=new URL('../',import.meta.url).href;
 const supplyURL=new URL('../#supply',import.meta.url).href;
 const run=()=>store.adventure;
@@ -20,15 +21,25 @@ const icon=(name,cls='')=>`<svg class="adv-icon ${cls}" viewBox="0 0 24 24" fill
 const typeIcon=type=>type==='merchant'?'pack':type==='heal'?'rest':type.startsWith('elite')?'elite':type;
 const nodeDescription={battle:'敌方2张 · 最多出战3个单位',point:'5张出战 · 五小局','elite-battle':'敌方3张 · 最多出战4个单位','elite-point':'高阶阵容 · 额外强化',event:'进入后揭晓',heal:'受伤最重队员＋30HP',potion:'疗伤药＋1',merchant:'卡牌 · 疗伤药 · 小队强化',rest:'全队恢复满血',final:'敌方5张 · 通关奖励5包'};
 
-function commit(candidate,cues=[],enterScene=false){
+function commit(candidate,enterScene=false){
   candidate=awardAdventurePack(candidate);
   if(!saveSession(()=>localStorage,candidate)){
-    pending={candidate,cues,enterScene};error='存档未能写入。当前结果已保留，请重试保存；保存成功后才揭晓并继续。';render();return false;
+    pending={candidate,enterScene};error='存档未能写入。当前结果已保留，请重试保存；保存成功后才揭晓并继续。';render();return false;
   }
-  store=candidate;pending=null;error='';render();feedback.show(cues,()=>store.effectsEnabled);
-  if(enterScene)window.location.href='adventure-encounter.html';return true;
+  const effects=adventureFeedbackCues(store,candidate);
+  store=candidate;pending=null;error='';
+  const arrive=()=>{
+    travelling=false;
+    if(enterScene){window.location.href='adventure-encounter.html';return;}
+    render();
+    journeyFeedback.show(effects.filter(c=>!['route','event'].includes(c.kind)));
+  };
+  const route=effects.filter(c=>['route','event'].includes(c.kind));
+  if(route.length){travelling=true;journeyFeedback.transition(route,arrive);}
+  else arrive();
+  return true;
 }
-function update(next,cues=[]){return commit({...store,adventure:next},cues,next.status==='encounter');}
+function update(next){return commit({...store,adventure:next},next.status==='encounter');}
 function zoom(id){
   const c=CARD[id];if(!c)return;
   dialog.innerHTML=`<h2 id="card-title">${c.name} · 完整卡面</h2>${button('关闭卡面','close-card')}<img src="/art/${encodeURIComponent(c.art)}" alt="${c.name}完整卡面">${cardInfo(c)}`;dialog.showModal();
@@ -44,7 +55,7 @@ function cardGrid(cards,selected=[],limit=0,mode='team'){
   const shared=run()?.version>=2?teamBonuses(run()):{damage:[0,0],shield:0,pointHp:0};
   return `<div class="adv-grid ${mode==='prepare'?'adv-selection-grid':'adv-roster-grid'}">${cards.map(c=>{
     const def=CARD[c.cardId],hp=mode==='prepare'?def.hp:adventureHp(c),picked=selected.includes(c.id),full=selected.length>=limit,ratio=Math.max(0,hp/def.hp*100);
-    return `<article class="adv-member ${picked?'is-selected':''} ${hp===0?'is-exhausted':''}" data-element="${def.element}"><div class="adv-member-top"><span class="adv-element" data-element="${def.element}">${def.element}</span><span>${def.tier}</span>${picked?`<b class="adv-selected-mark">${icon('check')}已选 ${selected.indexOf(c.id)+1}</b>`:''}</div><button class="adv-card-art" data-action="zoom" data-card="${def.id}" aria-label="放大${def.name}完整卡面"><img src="/art/${encodeURIComponent(def.art)}" alt="${def.name}谱印卡面" loading="${mode==='prepare'?'lazy':'eager'}"></button><div class="adv-member-body"><h3>${def.name}</h3><p class="adv-member-health"><span>HP</span><b>${hp}<small> / ${def.hp}</small></b>${mode!=='prepare'&&hp===0?'<span class="adv-health-status">等待恢复</span>':''}</p><div class="adv-health-track"><i style="width:${ratio}%"></i></div>${mode==='prepare'?`<p class="adv-card-facts">身高 ${def.height}m <span>体重 ${def.weight}kg</span></p>`:`<p class="adv-rest-count">${icon('rest')}休息 ${c.rest}/2</p>${c.damage?.some(v=>v)||c.shield||c.pointHp?`<div class="adv-buffs"><span>技能 ${[0,1].map(i=>(c.damage?.[i]??0)+shared.damage[i]).join('/')}</span><span>护盾 ${(c.shield??0)+shared.shield}</span><span>拼点HP＋${(c.pointHp??0)+shared.pointHp}</span></div>`:''}`}${limit?`<button class="adv-pick" data-action="pick" data-id="${esc(c.id)}" aria-label="选择 ${def.name}" aria-pressed="${picked}" ${!picked&&full?'disabled':''}>${picked?`${icon('check')}已编入小队`:full?'小队已满':'编入冒险小队'}</button>`:''}${mode==='team'&&run()?.status==='map'&&run().potions>0&&hp<def.hp?button(`${icon('potion')}使用疗伤药`,'potion',`data-id="${esc(c.id)}"`,'adv-potion-button'):''}</div></article>`;
+    return `<article class="adv-member ${picked?'is-selected':''} ${hp===0?'is-exhausted':''}" data-element="${def.element}" data-member-id="${esc(c.id)}"><div class="adv-member-top"><span class="adv-element" data-element="${def.element}">${def.element}</span><span>${def.tier}</span>${picked?`<b class="adv-selected-mark">${icon('check')}已选 ${selected.indexOf(c.id)+1}</b>`:''}</div><button class="adv-card-art" data-action="zoom" data-card="${def.id}" aria-label="放大${def.name}完整卡面"><img src="/art/${encodeURIComponent(def.art)}" alt="${def.name}谱印卡面" loading="${mode==='prepare'?'lazy':'eager'}"></button><div class="adv-member-body"><h3>${def.name}</h3><p class="adv-member-health"><span>HP</span><b><span data-member-hp>${hp}</span><small> / ${def.hp}</small></b>${mode!=='prepare'&&hp===0?'<span class="adv-health-status">等待恢复</span>':''}</p><div class="adv-health-track"><i style="width:${ratio}%"></i></div>${mode==='prepare'?`<p class="adv-card-facts">身高 ${def.height}m <span>体重 ${def.weight}kg</span></p>`:`<p class="adv-rest-count">${icon('rest')}休息 ${c.rest}/2</p>${c.damage?.some(v=>v)||c.shield||c.pointHp?`<div class="adv-buffs"><span>技能 ${[0,1].map(i=>(c.damage?.[i]??0)+shared.damage[i]).join('/')}</span><span>护盾 ${(c.shield??0)+shared.shield}</span><span>拼点HP＋${(c.pointHp??0)+shared.pointHp}</span></div>`:''}`}${limit?`<button class="adv-pick" data-action="pick" data-id="${esc(c.id)}" aria-label="选择 ${def.name}" aria-pressed="${picked}" ${!picked&&full?'disabled':''}>${picked?`${icon('check')}已编入小队`:full?'小队已满':'编入冒险小队'}</button>`:''}${mode==='team'&&run()?.status==='map'&&run().potions>0&&hp<def.hp?button(`${icon('potion')}使用疗伤药`,'potion',`data-id="${esc(c.id)}"`,'adv-potion-button'):''}</div></article>`;
   }).join('')}</div>`;
 }
 function selectedTeam(){
@@ -61,7 +72,7 @@ function journeyStatus(r){
 }
 function mapView(r){
   const available=availableNodes(r);if(!available.some(n=>n.id===previewNode))previewNode=available[0]?.id??null;
-  return `${journeyStatus(r)}${r.lastEvent?`<p class="adv-warning" role="status">${esc(r.lastEvent.text)}</p>`:''}<div class="adv-layout">${renderRoutePanel(r,{previewId:previewNode,expanded:mapExpanded,icon,button,nodeDescription})}<aside class="adv-team-panel"><div class="adv-section-heading"><div><span class="adv-section-label">YOUR COMPANIONS</span><h2>冒险小队 · ${r.team.length}张</h2></div></div>${r.team.length<5?'<p class="adv-warning">小队不足5张，进入拼点将失败。</p>':''}<div class="adv-supplies"><span>${icon('potion')}疗伤药 <b>${r.potions}</b>瓶</span></div>${cardGrid(r.team)}${history(r)}</aside></div>`;
+  return `${journeyStatus(r)}${r.lastEvent?`<p class="adv-warning" role="status">${esc(r.lastEvent.text)}</p>`:''}<div class="adv-layout">${renderRoutePanel(r,{previewId:previewNode,expanded:mapExpanded,icon,button,nodeDescription})}<aside class="adv-team-panel"><div class="adv-section-heading"><div><span class="adv-section-label">YOUR COMPANIONS</span><h2>冒险小队 · ${r.team.length}张</h2></div></div>${r.team.length<5?'<p class="adv-warning">小队不足5张，进入拼点将失败。</p>':''}<div class="adv-supplies"><span>${icon('potion')}疗伤药 <b data-potion-count>${r.potions}</b>瓶</span></div>${cardGrid(r.team)}${history(r)}</aside></div>`;
 }
 function history(r){return `<details class="adv-log"><summary>${icon('compass')}查看冒险记录（${r.history.length}）</summary><ol>${r.history.length?r.history.map(t=>`<li>${esc(t)}</li>`).join(''):'<li>从第一条路线开始，留下本次远征的足迹。</li>'}</ol></details>`;}
 function rewardsView(r){return `<section class="adv-reward-heading"><span class="adv-section-label">A REWARD FOR THE JOURNEY</span><h2>挑战成功 · 奖励三选一</h2></section><div class="adv-rewards">${r.offers.map((kind,i)=>{
@@ -89,7 +100,7 @@ function merchantView(r){
     return `<article class="adv-market-card ${item.sold?'is-sold':''}" data-shop-item="${item.id}">${item.type==='card'?newCardPreview(item):`<span class="adv-market-icon">${icon(item.type==='potion'?'potion':'shield')}</span><h3>${label}</h3><p>${item.type==='potion'?'单卡恢复30HP':'小队强化'}</p>`}<p class="adv-price"><b>${item.price}</b> 金币${item.sold?' · 已售出':''}</p>${item.type==='card'&&!item.sold?replacePicker(r,'shop-replace',item.id):''}${button(item.sold?'已售出':r.gold<item.price?'金币不足':item.type==='upgrade'&&upgradeFull(item.kind)?'强化已满':'购买 '+label,'buy-item',`data-id="${item.id}" ${disabled?'disabled':''}`,'adv-primary')}</article>`;
   }).join('')}</div><div class="adv-market-exit">${button('离开商人并继续路线','leave-merchant','','adv-primary')}<p>离开后不可返回</p></div></section>${history(r)}`;
 }
-function bonusView(r){return (r?.bonusRewards??[]).filter(b=>b.status==='pending').map(b=>`<section class="adv-story-card" role="region" aria-label="待领取补给包"><div class="adv-story-symbol">${icon('pack')}</div><h2>发现补给包</h2><p>补给包 ×1，待领取</p>${button('领取1个补给包','claim-bonus',`data-id="${b.nodeId}"`,'adv-primary')}</section>`).join('');}
+function bonusView(r){return (r?.bonusRewards??[]).filter(b=>b.status==='pending').map(b=>`<section class="adv-story-card" data-bonus-node="${b.nodeId}" role="region" aria-label="待领取补给包"><div class="adv-story-symbol">${icon('pack')}</div><h2>发现补给包</h2><p>补给包 ×1，待领取</p>${button('领取1个补给包','claim-bonus',`data-id="${b.nodeId}"`,'adv-primary')}</section>`).join('');}
 function content(){
   const r=run();if(!r)return preparation();
   if(r.status==='map')return mapView(r);
@@ -102,6 +113,7 @@ function content(){
 }
 function rules(){return `<details class="adv-rules" id="adventure-rules"><summary>${icon('compass')}<span>冒险规则<small>按需查看</small></span><span class="adv-rules-plus">＋</span></summary><div class="adv-rule-grid"><section><b>01</b><h3>小队与胜负</h3><p>6张起步、小队最多8张；满员可替换或拒收。普通／精英／终点最多投入3／4／6个单位，对手2／3／5张且顺序公开固定。普通／精英失利只移除本次小队实际输掉的卡；小队不足5张时再遇拼点才失败。途中卡不带出，通关获得5包，每包一次现有抽取。</p></section><section><b>02</b><h3>伤势与休息</h3><p>节点结束后临时状态清空，伤势保留。每张卡连续两次不参与战斗，第三次可满血出场；参加拼点也算休息。双生和进化只检查本次小队，关联伤势不会因转换清空。</p></section><section><b>03</b><h3>十二层路线</h3><p>只沿线逐层前进，精英与拼点不设总次数上限，同类挑战最多连续3次，挑战、拼点与补给分支各有取舍。中途恢复不保证每条路线可达，第11层固定全队恢复，第12层为终点挑战。</p></section><section><b>04</b><h3>挑战强度</h3><p>AI高难度；克制使技能直接伤害×1.5。精英战斗护盾20、技能直接伤害＋5；精英拼点最大HP比较值＋20。终点为5张高阶卡接战。每实际击败／赢取一张卡获得10金币，NPC撤退不计金币及赢卡；商人出售卡牌、药水与小队强化。数值为可调试玩参数。</p></section></div></details>`;}
 function render(){
+  journeyFeedback.clear();
   const oldScroll=document.querySelector('.adv-map-scroll')?.scrollTop??0,r=run(),moved=r?.position!==lastPosition;
   document.body.dataset.stage=r?.status??'prepare';
   app.innerHTML=`${header()}${hero(r)}<main class="adv-wrap">${packBar()}${r?.version>=2?walletView(r):''}${error?`<div class="adv-error" role="alert">${esc(error)}${pending?button('重试保存','retry'):''}</div>`:''}<div id="adventure-journey">${pending?'<section class="adv-panel">当前操作正在等待保存，已暂停后续处理。</section>':bonusView(r)+content()}</div>${rules()}<footer class="adv-footer"><span>衡潮群岛 · 异兽谱印</span><span>每一条路线，都是新的相逢。</span></footer></main>`;
@@ -112,9 +124,10 @@ function render(){
 function ask(){confirm.innerHTML=`<h2 id="confirm-title">放弃本次冒险？</h2><p>本次冒险结束，不领取通关包；原收藏不受影响。</p><div class="adv-dialog-actions">${button('取消','cancel-confirm','','ghost')}${button('确认','confirm')}</div>`;confirm.showModal();}
 document.addEventListener('click',event=>{
   const control=event.target.closest('[data-action]');if(!control||control.disabled)return;
-  const a=control.dataset.action,r=run();if(store.effectsEnabled)feedback.unlock();
+  if(travelling)return;
+  const a=control.dataset.action,r=run();if(store.effectsEnabled)journeyFeedback.unlock();
   try{
-    if(a==='retry'){if(pending)commit(pending.candidate,pending.cues,pending.enterScene);return;}
+    if(a==='retry'){if(pending)commit(pending.candidate,pending.enterScene);return;}
     if(pending)return;
     if(a==='close-card'){dialog.close();return;}if(a==='zoom'){zoom(control.dataset.card);return;}
     if(a==='cancel-confirm'){confirm.close();return;}
@@ -146,7 +159,8 @@ document.addEventListener('click',event=>{
   }catch(e){error=e.message;render();}
 });
 document.addEventListener('input',event=>{if(event.target.id!=='adventure-search')return;query=event.target.value;const position=event.target.selectionStart;render();const input=document.querySelector('#adventure-search');input?.focus({preventScroll:true});input?.setSelectionRange(position,position);});
-function previewRoute(event){const node=event.target.closest?.('.adv-node');if(!node||!run()||node.dataset.id===previewNode)return;previewNode=node.dataset.id;highlightRoute(document,run(),previewNode,{icon,button,nodeDescription});}
+function previewRoute(event){if(travelling)return;const node=event.target.closest?.('.adv-node');if(!node||!run()||node.dataset.id===previewNode)return;previewNode=node.dataset.id;highlightRoute(document,run(),previewNode,{icon,button,nodeDescription});}
 document.addEventListener('mouseover',previewRoute);document.addEventListener('focusin',previewRoute);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){feedback.clear();feedback.stopAudio();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)journeyFeedback.hide();});
 render();
+journeyFeedback.show(consumeAdventureFeedback(store),{sound:false});

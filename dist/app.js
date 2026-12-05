@@ -23,17 +23,20 @@ import { adventurePointCard } from './adventure-rules.js';
 import { NODE_LABELS } from './adventure.js';
 import {teamBattleChoices} from './adventure-battle.js';
 import {adventureQueueView,teamClashSummary} from './adventure-ui.js';
+import {adventureFeedbackCues,relayFeedbackCues,createAdventureFeedback,rememberAdventureFeedback} from './adventure-feedback.js';
 
 const app=document.querySelector('#app');
 const fresh=freshSession;
 const music=createMusicPlayer();
 const feedback=createFeedbackPlayer(app);
 let {store,hadSavedSession,sessionUpdated}=loadSession(()=>localStorage);
+const journeyFeedback=createAdventureFeedback(app,()=>store);
 const adventureRequested=document.body?.dataset?.scene==='adventure';
 const supplyRequested=!adventureRequested&&window.location?.hash==='#supply';
 const adventureScene=adventureRequested&&store.adventure?.status==='encounter';
 const ordinaryMatch=store.match;
 let pendingAdventureExit=null;
+let leavingAdventure=false;
 if(adventureScene)store={...store,match:store.adventure.match};
 feedback.setVolume(store.effectsVolume);
 let route=supplyRequested?'supply':adventureScene||store.match&&!(store.selectionLobby&&canLeaveSelection(store.match)) ? 'match' : 'home', draft=selectionDraft(store.match), filter='全部', owner=0, timer=null, toastTimer=null, previewCardId=null, paused=false;
@@ -54,11 +57,15 @@ const name=p => adventureScene?store.match.playerNames[p]:store.players[p].name;
 function save(){const saved=saveSession(()=>localStorage,adventureScene?adventureSceneSnapshot(store,ordinaryMatch):store);storageFailed=!saved;if(saved)diceSaveBlocked=false;else toast('存档未能写入浏览器，当前修改仅保留在本页，刷新可能丢失。');return saved;}
 function saveDraft(){store.match.selectionDraft=[...draft];if(!adventureScene)store.selectionDrafts[store.match.mode]=[...draft];return save();}
 function returnToAdventure(settle=false){
+  if(leavingAdventure)return;
   const candidate=pendingAdventureExit??(settle?settleAdventureScene(store,ordinaryMatch):adventureSceneSnapshot(store,ordinaryMatch));
   if(!saveSession(()=>localStorage,candidate)){
     pendingAdventureExit=candidate;storageFailed=true;render();toast('节点结果尚未保存，请重试保存同一结果后返回路线。');return;
   }
-  pendingAdventureExit=null;window.location.href='adventure.html';
+  const cues=settle||pendingAdventureExit?adventureFeedbackCues(store,candidate):[];
+  pendingAdventureExit=null;leavingAdventure=true;
+  if(cues.length)rememberAdventureFeedback(candidate,cues);
+  journeyFeedback.transition(cues,()=>{window.location.href='adventure.html';});
 }
 function toast(text){const el=document.querySelector('#toast');el.textContent=text;el.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.display='none',4200);}
 function commitSupply(next,{reveal=false}={}){
@@ -492,6 +499,7 @@ function revealPointResult(cues){
   feedback.show(cues,()=>store.effectsEnabled);
 }
 function render({resetReading=false,cues=[],showCards=false}={}){
+  journeyFeedback.clear();
   if(!adventureScene&&window.history?.replaceState){
     const hash=route==='supply'?'#supply':'';
     if(window.location.hash!==hash)window.history.replaceState(null,'',window.location.pathname+window.location.search+hash);
@@ -510,6 +518,7 @@ function render({resetReading=false,cues=[],showCards=false}={}){
   supplyAnimate=false;
 }
 function send(action){
+  if(leavingAdventure)return;
   if(pointPresentation?.match===store.match)return;
   if(diceSaveBlocked)return toast('请先重试保存，再继续当前骰点。');
   try{
@@ -523,11 +532,13 @@ function send(action){
       if(!adventureScene)delete store.selectionDrafts[store.match.mode];
       draftNotice='';
     }
-    if(!save()&&(before.phase==='dice-choice'||store.match.phase==='dice-choice')){
+    const saved=save();
+    if(!saved&&(before.phase==='dice-choice'||store.match.phase==='dice-choice')){
       diceSaveBlocked=true;
       pendingDiceFeedback=cues;
     }
     render({cues});
+    if(adventureScene&&saved)journeyFeedback.show(relayFeedbackCues(before,store.match));
     if(!diceSaveBlocked&&action.player===0&&before.controls[0]==='human'&&before.phase===store.match.phase&&['rps','point'].includes(action.type)){
       interactionFeedback('commit');
     }
@@ -592,6 +603,7 @@ function start(mode){
   }catch(e){toast(e.message);}
 }
 document.addEventListener('input',event=>{
+  if(leavingAdventure)return;
   const target=event.target;
   const action=target.dataset?.action;
   if(action!=='music-volume'&&action!=='effects-volume')return;
@@ -601,11 +613,13 @@ document.addEventListener('input',event=>{
   const output=document.querySelector(`[data-volume-output="${kind}"]`);
   if(output)output.textContent=`${value}%`;
   feedback.setVolume(store.effectsVolume);
+  journeyFeedback.sync();
   syncMusic(event.isTrusted);
   save();
 });
 document.addEventListener('click',event=>{
   const target=event.target.closest('[data-action]');
+  if(leavingAdventure)return;
   if(audioMenuOpen&&!event.target.closest('.audio-controls'))setAudioMenu(false);
   if(target?.dataset.action==='audio-menu'){
     setAudioMenu(!audioMenuOpen);
@@ -617,13 +631,14 @@ document.addEventListener('click',event=>{
   }
   if(target?.dataset.action==='effects-toggle'){
     store.effectsEnabled=!store.effectsEnabled;
+    journeyFeedback.sync();
     target.setAttribute('aria-pressed',String(store.effectsEnabled));
     save();
     if(!store.effectsEnabled)feedback.stopAudio();
     else if(event.isTrusted)feedback.unlock();
     return;
   }
-  if(event.isTrusted&&store.effectsEnabled)feedback.unlock();
+  if(event.isTrusted&&store.effectsEnabled&&!event.target.closest('a[href]')){feedback.unlock();if(adventureScene)journeyFeedback.unlock();}
   if(target?.dataset.action==='music-toggle'){
     store.musicEnabled=!store.musicEnabled;
     target.setAttribute('aria-pressed',String(store.musicEnabled));
@@ -844,6 +859,7 @@ document.addEventListener('click',event=>{
   if(a==='finish-home'||a==='finish-collection'){route=a==='finish-home'?'home':'collection';owner=0;filter='全部';render();window.scrollTo(0,0);}
 });
 document.addEventListener('change',event=>{
+  if(leavingAdventure)return;
   const target=event.target;
   if(['supply-keep','supply-batch'].includes(target.dataset.action)){
     if(supplyPending||supplyBusy||store.match?.status==='active'){render();return;}
@@ -867,7 +883,7 @@ for(const d of document.querySelectorAll('dialog')){
   d.addEventListener('click',event=>{if(event.target!==d)return;const r=d.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)d.close();});
 }
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){feedback.clear();feedback.stopAudio();supplyPresentation?.pause();}
+  if(document.hidden){feedback.clear();feedback.stopAudio();journeyFeedback.hide();supplyPresentation?.pause();}
   else supplyPresentation?.resume();
   document.querySelector('#dialog')?.classList?.toggle('supply-motion-paused',document.hidden);
   syncMusic();scheduleAI();scheduleEggFireworks();
