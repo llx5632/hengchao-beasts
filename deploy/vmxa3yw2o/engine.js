@@ -1,4 +1,6 @@
 import {adventurePointCard} from './adventure-rules.js';
+import {RULES_REVISION} from './match-rules.js';
+import {teamBattleChoices,teamFormAvailable,prepareTeamBattle,syncTeamBattle,finishTeamClash} from './adventure-battle.js';
 import { CARD, TWIN_PARTNERS, BEATS, METRICS, POINT_NUMBERS, pointMetricIndex } from './data.js';
 import { hardPointAction, hardBattleAction } from './ai.js';
 import { resolveCombatAction, clearCombatStatuses, combatStatusValue, applyRpsLoss, resolveDeclaredHand, RPS_HAND_NAMES, evolutionCandidates, battleForViewer, skillAvailable, skillUnavailableReason, battleActions, twinDamageMultiplier, combatOutcomes, expectedCombatScore, immediateCombatScore, simpleDiceChoice, twinBloodBonus } from './combat.js';
@@ -20,7 +22,7 @@ export function createMatch(mode, inventories) {
   }
   const ids = inventories.flat().map(c => c.id);
   check(new Set(ids).size === ids.length,'卡牌实例不能重复');
-  return { mode, phase:'select', status:'active', difficulty:'easy', inventories:structuredClone(inventories), selections:[null,null], lineups:null, lineupReady:[false,false], hands:null, battle:null, point:null, round:0, rounds:[], scores:[0,0], decisions:[null,null], picks:[null,null], rps:[null,null], controls:['human','human'], winner:null, reason:null, history:[], transfers:[] };
+  return { rulesRevision:RULES_REVISION, pointHistory:[], twinBindings:[null,null], mode, phase:'select', status:'active', difficulty:'easy', inventories:structuredClone(inventories), selections:[null,null], lineups:null, lineupReady:[false,false], hands:null, battle:null, point:null, round:0, rounds:[], scores:[0,0], decisions:[null,null], picks:[null,null], rps:[null,null], controls:['human','human'], winner:null, reason:null, history:[], transfers:[] };
 }
 export function expectedPlayers(m) {
   if (m.status !== 'active') return [];
@@ -39,11 +41,12 @@ function transfer(m,from,id,reason) {
   m.inventories[1-from].push(instance);
   m.transfers.push({from,to:1-from,id,cardId:instance.cardId,reason});
 }
-function activeBattleInstance(m,p){return m.battle.instances?.[p]??m.hands[p][0];}
+function activeBattleInstance(m,p){return m.battle.instances[p];}
 function startBattle(m) {
+  const previous=m.battle;
   m.hands=m.selections.map(ids => ids.map(id => m.inventories.flat().find(c => c.id === id)));
   const cards=m.hands.map(h => CARD[h[0].cardId]);
-  m.battle={instances:m.hands.map(h=>({...h[0]})),twinPairs:structuredClone(m.twinBindings??[null,null]),cards:cards.map(c => c.id),hp:cards.map(c => c.hp),remaining:cards.map(c => c.retreat),actor:null,last:null,charge:[false,false],shield:[0,0],echo:[0,0]};
+  m.battle={instances:m.hands.map(h=>({...h[0]})),twinPairs:structuredClone(m.twinBindings),cards:cards.map(c => c.id),hp:cards.map(c => c.hp),remaining:cards.map(c => c.retreat),actor:null,last:null,charge:[false,false],shield:[0,0],echo:[0,0]};
   clearCombatStatuses(m.battle);
   m.battle.evolutionOrigins=m.hands.map(h=>h[0].cardId==='yajiaolu'?{...h[0]}:null);
   m.battle.evolutionOptions=m.hands.map((h,p)=>h[0].cardId==='yajiaolu'?m.inventories[p].filter(c=>c.cardId==='genguan'&&c.id!==h[0].id).map(c=>({...c})):[]);
@@ -57,6 +60,7 @@ function startBattle(m) {
       m.battle.shield[p]=(profile.shield??0)+(m.adventure.teamShield?.[p]??0);
     }
   }
+  prepareTeamBattle(m,previous);
   for (const p of [0,1]) if (!m.adventure&&BEATS[cards[p].element] === cards[1-p].element) {
     transfer(m,1-p,m.hands[1-p][0].id,'属性克制');
     finish(m,p,`${cards[p].element}克制${cards[1-p].element}，直接获胜`); return;
@@ -90,7 +94,6 @@ function resolvePoint(m) {
   const values=metric===null ? null : m.point.cards.map((c,p) => METRICS[metric].read(adventurePointCard(m,c,p)));
   const comparison={kind:metric===null?'double-zero':'metric',numbers:[...m.picks],sum,metric,values};
   m.point.comparisons.push(comparison);
-  if(!m.pointHistory)m.pointHistory=m.rounds.flatMap(r=>r.comparison?[[...r.comparison.numbers]]:[]).concat(m.point.comparisons.slice(0,-1).map(c=>[...c.numbers]));
   m.pointHistory.push([...m.picks]);
   if(metric===null) { m.point.revealed=true;m.phase='point-tie';log(m,`第 ${m.round+1} 小局：双方均出 0，本次直接平手，公开当前双方卡牌后用原卡重新选点。`);return; }
   if (values[0] === values[1]) { m.point.revealed=true; m.phase='point-tie'; log(m,`第 ${m.round+1} 小局：${METRICS[metric].name}相同，公开当前双方卡牌后重新选点。`); return; }
@@ -118,6 +121,12 @@ function battleAction(m,action) {
   m.battle=result.state;
   m.battle.last={player:p,text:result.text,before:{hp:[...b.hp],remaining:[...b.remaining]},after:{hp:[...result.state.hp],remaining:[...result.state.remaining]}};log(m,result.text);
   m.battle.last.feedback=result.feedback;
+  if(m.expedition){
+    syncTeamBattle(m);
+    if(result.finished){const ended=finishTeamClash(m,action,result.winner);if(ended)finish(m,ended.winner,ended.reason);}
+    else m.phase='battle-turn';
+    return;
+  }
   if(!result.finished)m.phase='battle-turn';
   else if(result.winner===null)finish(m,null,action.type==='retreat'&&result.state.remaining[p]===0?'撤退成功，平局，双方保留卡牌':result.effects.reflectTriggered.some(Boolean)?'反刺及死亡反应后双方HP归零，平局，双方保留卡牌':result.effects.deathTriggered.some(Boolean)?'殒爆后双方HP归零，平局，双方保留卡牌':'双方持续伤害同时归零，平局，双方保留卡牌');
   else {const winner=result.winner,loser=1-winner;transfer(m,loser,activeBattleInstance(m,loser).id,'战斗获胜');finish(m,winner,result.effects.reflectTriggered.some(Boolean)?'反刺及死亡反应结算后HP归零，战斗结束':result.effects.burnDamage.some(Boolean)?'持续伤害结算后HP归零，战斗结束':'对方剩余 HP 为 0，战斗获胜');}
@@ -138,7 +147,8 @@ export function dispatch(match,action,rng=Math.random) {
     m.decisions=[null,null];
   }
   if (action.type === 'advance') {
-    if (m.phase === 'rps-result') m.phase='battle-action';
+    if (m.phase === 'battle-replace'&&m.expedition) {m.phase='select';m.selectionDraft=[];}
+    else if (m.phase === 'rps-result') m.phase='battle-action';
     else if (['battle-reveal','battle-turn','rps-tie'].includes(m.phase)) { m.rps=[null,null]; m.phase='rps'; }
     else if (m.phase === 'point-tie') { m.picks=[null,null]; m.phase='point'; }
     else if (m.phase === 'round-result') {
@@ -151,7 +161,9 @@ export function dispatch(match,action,rng=Math.random) {
   check([0,1].includes(p),'未知玩家');
   if (action.type === 'surrender') {
     check(m.mode === 'battle' && m.battle,'战斗亮牌后方可主动投降');
+    check(!m.expedition||!['select','battle-replace'].includes(m.phase),'请先完成本次补位再投降当前卡');
     m.battle.last=null;m.battle.dicePending=null;m.battle.actor=null;m.rps=[null,null];
+    if(m.expedition){const ended=finishTeamClash(m,action,1-p);if(ended)finish(m,ended.winner,ended.reason);return m;}
     transfer(m,p,activeBattleInstance(m,p).id,'战斗投降'); finish(m,1-p,`${playerName(m,p)} 主动投降，失去当前出战卡`); return m;
   }
   check(expectedPlayers(m).includes(p),'这位玩家当前不能提交或已经提交');
@@ -161,11 +173,15 @@ export function dispatch(match,action,rng=Math.random) {
     check(Array.isArray(action.ids) && action.ids.length === count && new Set(action.ids).size === count,`请选择 ${count} 张不同的实际卡牌`);
     check(action.ids.every(id => m.inventories[p].some(c => c.id === id)),'只能使用自己实际持有的卡牌');
     if(m.adventure&&m.mode==='battle')check(action.ids.every(id=>(m.adventure.profiles[id]?.hp??1)>0),'该队员需要休息或恢复后才能参战');
+    if(m.expedition){
+      const choices=teamBattleChoices(m,p);
+      check(action.ids.every(id=>choices.some(c=>c.id===id)),'该队员本节点已退场、被关联形态使用或出战名额已满');
+      if(p===1)check(action.ids[0]===choices[0]?.id,'NPC必须按已公开固定顺序出场');
+    }
     m.selections[p]=[...action.ids];
     if(m.mode==='battle'){
       const selected=m.inventories[p].find(c=>c.id===action.ids[0]),partnerId=TWIN_PARTNERS[selected.cardId];
-      const partner=partnerId?m.inventories[p].filter(c=>c.cardId===partnerId&&(!m.adventure||(m.adventure.profiles[c.id]?.hp??1)>0)).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)[0]:null;
-      m.twinBindings??=[null,null];
+      const partner=partnerId?m.inventories[p].filter(c=>c.cardId===partnerId&&(!m.adventure||(m.adventure.profiles[c.id]?.hp??1)>0)&&teamFormAvailable(m,p,c)).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)[0]:null;
       m.twinBindings[p]=partner?{[selected.cardId]:{...selected},[partnerId]:{...partner}}:null;
     }
     if (m.selections.every(Boolean)) {
@@ -230,6 +246,7 @@ export function dispatch(match,action,rng=Math.random) {
   return m;
 }
 export function aiAction(m,p,rng=Math.random) {
+  if(m.expedition&&m.phase==='select')return {type:'select',player:p,ids:[(p===1?teamBattleChoices(m,p)[0]:shuffled(teamBattleChoices(m,p),rng)[0]).id]};
   if (m.phase === 'select') return {type:'select',player:p,ids:shuffled(m.inventories[p].filter(c=>!m.adventure||m.mode!=='battle'||(m.adventure.profiles[c.id]?.hp??1)>0),rng).slice(0,m.mode === 'point' ? 5 : 1).map(c => c.id)};
   if (m.phase === 'lineup-reveal') return {type:'lineup-ready',player:p};
   if (m.phase === 'between') return {type:'decision',player:p,value:'continue'};

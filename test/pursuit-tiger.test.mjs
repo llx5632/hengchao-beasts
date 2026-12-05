@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {CARD,METRICS,BEATS,skillText} from '../dist/data.js';
 import {resolveCombatAction as resolve,previewSkill,combatStatuses} from '../dist/combat.js';
 import {createMatch,dispatch,aiAction,expectedPlayers} from '../dist/engine.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 
 const battle=(other='mingnang')=>({cards:['jiejing',other],hp:[145,CARD[other].hp],remaining:[3,CARD[other].retreat]});
@@ -102,12 +102,6 @@ for(const difficulty of ['easy','hard'])test(`${difficulty} AI按当前条件选
 });
 test('火克草、草克岩仍先判属性胜负，不进入追击',()=>{
   for(const [other,winner] of [['tanling',1],['panjia',0]]){const m=match(other);assert.equal(m.status,'finished');assert.equal(m.winner,winner);assert.equal(m.transfers.length,1);}
-});
-test('旧存档一次性补发双方新卡，保留活动对局及选卡，不恢复已经失去的新卡',()=>{
-  const s=freshSession();delete s.thornTigerGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!=='jiejing'));s.match=match('genguan');
-  const before=structuredClone(s.match);assert(upgradeSession(s));assert.deepEqual(s.match.battle,before.battle);assert.deepEqual(s.match.selections,before.selections);
-  for(const p of [0,1]){assert.equal(s.players[p].cards.filter(c=>c.cardId==='jiejing').length,1);assert.equal(s.match.inventories[p].filter(c=>c.id===`release-thorn-tiger-${p}`).length,1);}
-  s.players[0].cards=s.players[0].cards.filter(c=>c.cardId!=='jiejing');const restored=JSON.parse(JSON.stringify(s));assert(!upgradeSession(restored));assert(!restored.players[0].cards.some(c=>c.cardId==='jiejing'));
 });
 test('UI预览40与80随条件更新，攻击后保存，刷新不重复扣血',()=>{
   for(const [remaining,damage] of [[2,40],[1,80]]){

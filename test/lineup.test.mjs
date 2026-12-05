@@ -83,13 +83,3 @@ test('高难度使用已公开五张阵容，仍不读对手当前卡、队列�
   Object.defineProperty(m.point.cards,0,{get:()=>({id:'revealed',cardId:'woxu'}),configurable:true});
   assert.deepEqual(publicPointOpponents(m,1),[CARD.woxu]);
 });
-test('缺少公开阵容的旧对局保留原队列与公开收藏估计',()=>{
-  let m=confirmed();delete m.lineups;delete m.lineupReady;const queues=structuredClone(m.hands);
-  m=JSON.parse(JSON.stringify(m));
-  for(const player of [0,1])m=dispatch(m,{type:'decision',player,value:'continue'});
-  assert.deepEqual(m.hands,queues);
-  const own=0,other=1;
-  assert.equal(publicPointOpponents(m,own).length,m.inventories[other].length);
-  m.point.revealed=true;
-  assert.deepEqual(publicPointOpponents(m,own),[CARD[m.point.cards[other].cardId]]);
-});

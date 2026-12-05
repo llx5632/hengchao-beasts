@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CARDS,CARD,METRICS,skillText } from '../dist/data.js';
 import { resolveCombatAction as act,previewSkill,combatStatuses } from '../dist/combat.js';
-import { freshSession,upgradeSession,createLocalMatch } from '../dist/session.js';
+import { freshSession,createLocalMatch } from '../dist/session.js';
 import { dispatch,aiAction,expectedPlayers } from '../dist/engine.js';
 import { appHarness } from './helpers/app-harness.mjs';
 const battle=(a,b)=>({cards:[a,b],hp:[CARD[a].hp,CARD[b].hp],remaining:[CARD[a].retreat,CARD[b].retreat]});
@@ -47,14 +47,6 @@ test('先算增伤再减护盾再限制实际扣血，击败、撤退、投降�
   b.hp[1]=10;r=hit(b,0,1);assert.equal(r.breakdown.damage,10);assert.equal(r.finished,true);assert.deepEqual(r.state.charge,[false,false]);
   b=battle('dielin','jinzong');b.hp[1]=1;r=hit(b,0,0);assert.equal(r.state.shield[0],0);
   b=battle('xianbei','jinzong');b.charge=[true,false];b.remaining[0]=1;r=act(b,0,{type:'retreat'});assert.equal(r.finished,true);assert.deepEqual(r.state.charge,[false,false]);
-});
-test('老存档一次性补发，保留既有卡牌及对局队列，刷新不重发也不恢复已失去的新卡',()=>{
-  const s=freshSession({laboratory:true});delete s.specialCardsGranted;s.players.forEach(p=>p.cards=p.cards.slice(0,15));
-  s.players[0].cards.splice(0,1);s.match=createLocalMatch('point',s.players);
-  const before=structuredClone(s);assert(upgradeSession(s));assert.equal(s.players[0].cards.length,18);assert.equal(s.players[1].cards.length,19);
-  assert.deepEqual(s.players[0].cards.slice(0,14),before.players[0].cards);assert.deepEqual(s.match.selections,before.match.selections);
-  assert.equal(s.match.inventories[0].length,18);s.players[0].cards.pop();
-  assert.equal(upgradeSession(JSON.parse(JSON.stringify(s))),false);assert.equal(s.players[0].cards.length,17);
 });
 test('两档AI使用实际强化伤害斩杀；高难度考虑蓄势与护盾而非只记HP',()=>{
   for(const difficulty of ['easy','hard']){

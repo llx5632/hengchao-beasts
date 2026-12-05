@@ -110,7 +110,7 @@ for(const difficulty of ['easy','hard'])test(`${difficulty} AI不探测真实秘
     assert.equal(m.status,'finished');assert.equal(m.inventories.flat().length,CARDS.length*2);
   }
 });
-test('新状态缓存、JSON续局与旧规则迁移；收藏及偏好不重置',()=>{
+test('当前状态缓存与JSON续玩；过期规则取消对局，收藏及偏好保留',()=>{
   const s=match('chaojing','panjia');s.match.battle.prediction=['retreat',null];s.match.battle.wind=[1,-1];
   const copy=JSON.parse(JSON.stringify(s));assert.equal(combatStatusKey(copy.match.battle),combatStatusKey(s.match.battle));assert(!upgradeSession(copy));
   copy.rulesRevision='2026-11-02-panjia-seal';const players=structuredClone(copy.players);assert(upgradeSession(copy));assert.equal(copy.match,null);assert.deepEqual(copy.players,players);assert.equal(copy.rulesRevision,RULES_REVISION);

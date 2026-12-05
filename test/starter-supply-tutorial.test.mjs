@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CARDS,CARD,STARTERS,ELEMENTS} from '../dist/data.js';
-import {freshSession,upgradeSession,COLLECTION_REVISION,SAVE_KEY,createLocalMatch} from '../dist/session.js';
+import {freshSession,SAVE_KEY,createLocalMatch} from '../dist/session.js';
 import {loadSession} from '../dist/storage.js';
 import {beginTutorialLesson,tutorialAction,normalizeTutorial} from '../dist/tutorial.js';
 import {drawTutorialSupply,drawSupply} from '../dist/supply.js';
@@ -14,20 +14,7 @@ test('新玩家从五属性低阶卡起步，AI始终为动态完整卡池',()=>
   assert.deepEqual(new Set(s.players[0].cards.map(i=>CARD[i.cardId].element)),new Set(ELEMENTS));
   assert(s.players[0].cards.every(i=>CARD[i.cardId].tier==='低阶'));
   assert.deepEqual(s.players[1].cards.map(i=>i.cardId),CARDS.map(c=>c.id));
-  assert.equal(s.collectionRevision,COLLECTION_REVISION);assert.equal(s.supply.tutorialDraws,0);
-});
-test('本次旧存档统一清空收藏、对局、余额、保底及教学奖励，偏好保留且只执行一次',()=>{
-  const old=freshSession({laboratory:true});delete old.collectionRevision;
-  old.match=createLocalMatch('point',old.players);old.supply.shards=999;old.supply.streak=9;old.supply.tutorialDraws=3;
-  old.supply.results=[{kind:'shards',amount:10}];old.selectionDrafts={battle:['old']};old.lineupPresets=[{name:'old'}];old.easterEgg={status:'completed'};old.tutorial={version:1,status:'completed'};
-  old.musicVolume=17;old.effectsEnabled=false;
-  const loaded=loadSession({getItem:()=>JSON.stringify(old)});assert.equal(loaded.sessionUpdated,true);
-  const s=loaded.store;assert.deepEqual(s.players,freshSession().players);assert.equal(s.match,null);
-  assert.equal(s.supply.shards,0);assert.equal(s.supply.streak,0);assert.equal(s.supply.draws,0);assert.equal(s.supply.tutorialDraws,0);assert.deepEqual(s.supply.results,[]);
-  assert.deepEqual(s.selectionDrafts,{});assert.deepEqual(s.lineupPresets,[]);assert.equal(s.easterEgg,null);assert.equal(s.tutorial.status,'welcome');
-  assert.equal(s.musicVolume,17);assert.equal(s.effectsEnabled,false);
-  s.players[0].cards.pop();s.supply.shards=7;s.tutorial=beginTutorialLesson(null,'supply');
-  const snapshot=structuredClone(s);assert.equal(upgradeSession(s),false);assert.deepEqual(s,snapshot);
+  assert.equal(s.supply.tutorialDraws,0);
 });
 test('一次单抽及两次十连真实入账，第二次十连在全低阶随机结果下仍至少有一高阶',()=>{
   let s=lesson();const id=ids(),originalAI=structuredClone(s.players[1]);

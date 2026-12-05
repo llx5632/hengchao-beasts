@@ -9,7 +9,7 @@ export function adventurePointCard(match,instance,p){
   return bonus?{...card,hp:card.hp+bonus}:card;
 }
 export function adventureFormAvailable(state,instance){
-  return !state.adventure||(state.adventure.memory[instance.id]??state.adventure.profiles[instance.id]?.hp??CARD[instance.cardId].hp)>0;
+  return !state.adventure||(!state.adventure.unavailable?.includes(instance.id)&&(state.adventure.memory[instance.id]??state.adventure.profiles[instance.id]?.hp??CARD[instance.cardId].hp)>0);
 }
 export function adventureChangeForm(state,p,oldInstance,oldHp){
   if(!state.adventure)return;
@@ -17,6 +17,7 @@ export function adventureChangeForm(state,p,oldInstance,oldHp){
   context.memory[oldInstance.id]=oldHp;
   const instance=state.instances[p];
   if(!context.played[p].includes(instance.id))context.played[p].push(instance.id);
+  if(context.unitMembers&&!context.unitMembers[p].includes(instance.id))context.unitMembers[p].push(instance.id);
   const previous=context.memory[instance.id]??context.profiles[instance.id]?.hp??CARD[instance.cardId].hp;
   state.hp[p]=Math.min(state.hp[p],previous);
 }

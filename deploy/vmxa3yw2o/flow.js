@@ -10,6 +10,7 @@ const PUBLIC_DELAYS = Object.freeze({
   'rps-result': 3200,
   'rps-tie': 3200,
   'battle-turn': 3000,
+  'battle-replace': 3600,
   'point-tie': 4600,
   'round-result': 4600,
 });

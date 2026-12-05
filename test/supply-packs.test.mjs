@@ -38,7 +38,7 @@ test('旧冒险包余额无损合并到统一钱包，保存再加载不重复�
 });
 test('通关只增加一次包余额，不抽取、不改变保底或永久收藏',()=>{
   const s=grantSupplyPacks(freshSession(),2);s.supply.streak=8;s.adventure={status:'won',packAwarded:false};
-  const next=awardAdventurePack(s);assert.equal(next.supply.packs,3);assert.equal(next.supply.draws,0);assert.equal(next.supply.streak,8);assert.deepEqual(next.players,s.players);
+  const next=awardAdventurePack(s);assert.equal(next.supply.packs,7);assert.equal(next.supply.draws,0);assert.equal(next.supply.streak,8);assert.deepEqual(next.players,s.players);
   assert.deepEqual(awardAdventurePack(next),next);assert.equal(s.adventure.packAwarded,false);
 });
 test('教学补给、残页兑换和回收均不消耗包，奖励余额溢出时不修改原存档',()=>{

@@ -119,7 +119,7 @@ test('零点同样保密并记录；双零亮牌重比，其余整六和仍比�
   for(const numbers of [[0,0],[0,6],[6,0],[6,6]]){
     let m=proceed(point(Array(5).fill('tanling'),Array(5).fill('panjia')));
     m=turn(m,'point',0,{value:numbers[0]});
-    assert.equal(m.phase,'point');assert.equal(m.point.revealed,false);assert.equal(m.pointHistory,undefined);
+    assert.equal(m.phase,'point');assert.equal(m.point.revealed,false);assert.deepEqual(m.pointHistory,[]);
     assert.deepEqual(expectedPlayers(m),[1]);
     assert.throws(()=>turn(m,'point',0,{value:1}),/已经提交/);
     m=turn(m,'point',1,{value:numbers[1]});
@@ -131,7 +131,7 @@ test('零点同样保密并记录；双零亮牌重比，其余整六和仍比�
   }
 });
 
-test('连续双零使用原卡和原队列，刷新兼容，正常比较后只结算一次',()=>{
+test('连续双零使用原卡和原队列，序列化续玩，正常比较后只结算一次',()=>{
   let m=proceed(point(Array(5).fill('tanling'),Array(5).fill('panjia')));
   const cards=structuredClone(m.point.cards),hands=structuredClone(m.hands),inventories=structuredClone(m.inventories);
   for(let i=0;i<2;i++){

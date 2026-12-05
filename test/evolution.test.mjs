@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,METRICS} from '../dist/data.js';
 import {createMatch,dispatch,aiAction} from '../dist/engine.js';
 import {resolveCombatAction,previewSkill,battleActions,combatStatuses} from '../dist/combat.js';
-import {freshSession,upgradeSession} from '../dist/session.js';
+import {freshSession} from '../dist/session.js';
 
 const send=(m,type,fields={})=>dispatch(m,{type,...fields});
 function ready({adults=true,foe='caiyeqiaojia',player=0}={}){
@@ -106,11 +106,4 @@ for(const difficulty of ['easy','hard'])test(`${difficulty} AI选择有效成体
   const m=ready();m.difficulty=difficulty;m.battle.hp[0]=35;m.battle.remaining[0]=3;
   const action=aiAction(m,0,()=>.5);assert.equal(action.type,'attack');assert.equal(action.skill,1);assert(['adult-a','adult-z'].includes(action.evolutionId));
   assert.equal(dispatch(m,action).battle.cards[0],'genguan');
-});
-test('旧存档只补发一次幼体，保留活动对局，失去后不重复补发',()=>{
-  const s=freshSession();delete s.budDeerGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!=='yajiaolu'));
-  s.match=ready();const old=structuredClone(s.match.battle);upgradeSession(s);
-  assert(s.budDeerGranted);assert.deepEqual(s.match.battle,old);
-  for(const p of s.players){assert.equal(p.cards.filter(c=>c.cardId==='yajiaolu').length,1);p.cards=p.cards.filter(c=>c.cardId!=='yajiaolu');}
-  upgradeSession(s);assert(s.players.every(p=>p.cards.every(c=>c.cardId!=='yajiaolu')));
 });

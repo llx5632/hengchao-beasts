@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,METRICS,skillText} from '../dist/data.js';
 import {resolveCombatAction as act,previewSkill,combatStatuses,combatStatusKey,applyRpsLoss} from '../dist/combat.js';
 import {createMatch,dispatch,aiAction,expectedPlayers} from '../dist/engine.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 const battle=(other='tanling')=>({cards:['jinnangying',other],hp:[60,CARD[other].hp],remaining:[2,CARD[other].retreat]});
 const hit=(b,p=0,skill=1)=>act(b,p,{type:'attack',skill});
@@ -100,12 +100,12 @@ test('双生相转继承伏印及已用资格，不延长窗口',()=>{
   const r=hit(b,1,1);assert.equal(r.state.cards[1],'yelan');assert.equal(r.state.deathWard[1],1);assert(r.state.deathUsed[1]);
 });
 test('投降不触发，属性直胜不提供挂印机会',()=>{
-  let m=match();m.battle=armed();m=dispatch(m,{type:'surrender',player:0});assert.equal(m.winner,1);assert.equal(m.battle.hp[1],55);assert.equal(m.transfers.length,1);
+  let m=match();m.battle={...m.battle,...armed()};m=dispatch(m,{type:'surrender',player:0});assert.equal(m.winner,1);assert.equal(m.battle.hp[1],55);assert.equal(m.transfers.length,1);
   for(const [other,winner] of [['woxu',1],['taituan',0]])assert.equal(match(other).winner,winner);
 });
 test('殒爆平局之前不转移卡，失败只转移一次，结束后不能重入',()=>{
   for(const [hp,winner,transfers] of [[55,null,0],[95,1,1]]){
-    let m=match();m.battle=armed();m.battle.hp[1]=hp;m.battle.actor=1;m=dispatch(m,{type:'attack',player:1,skill:0});assert.equal(m.winner,winner);assert.equal(m.transfers.length,transfers);assert.equal(m.inventories.flat().length,2);assert.throws(()=>dispatch(m,{type:'attack',player:1,skill:0}));
+    let m=match();m.battle={...m.battle,...armed()};m.battle.hp[1]=hp;m.battle.actor=1;m=dispatch(m,{type:'attack',player:1,skill:0});assert.equal(m.winner,winner);assert.equal(m.transfers.length,transfers);assert.equal(m.inventories.flat().length,2);assert.throws(()=>dispatch(m,{type:'attack',player:1,skill:0}));
     if(winner===null)assert.match(m.reason,/殒爆/);
   }
 });
@@ -123,12 +123,7 @@ for(const difficulty of ['easy','hard'])test(`${difficulty} AI在无法立即退
   const m=match();m.difficulty=difficulty;m.battle.hp=[20,60];const before=structuredClone(m),a=aiAction(m,0,()=>.5);assert.equal(a.type,'attack');assert.equal(a.skill,1);assert.deepEqual(m,before);
 });
 for(const difficulty of ['easy','hard'])test(`${difficulty} AI面对已挂印的低血对手会优先保卡`,()=>{
-  const m=match();m.difficulty=difficulty;m.battle=armed();m.battle.actor=1;const a=aiAction(m,1,()=>.5),r=act(m.battle,1,a);assert(!(r.finished&&r.winner===0));assert(a.type==='retreat'||r.winner===null||!r.finished);
-});
-test('旧存档补发一次，保留既有对局及伏印，失去后不重发',()=>{
-  const s=freshSession();delete s.emberFireflyGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!=='jinnangying'));s.match=match();s.match.battle=armed();const before=structuredClone(s.match.battle);
-  assert(upgradeSession(s));assert.deepEqual(s.match.battle,before);for(const p of s.players)assert.equal(p.cards.filter(c=>c.cardId==='jinnangying').length,1);
-  s.players[0].cards=s.players[0].cards.filter(c=>c.cardId!=='jinnangying');const restored=JSON.parse(JSON.stringify(s));assert(!upgradeSession(restored));assert(!restored.players[0].cards.some(c=>c.cardId==='jinnangying'));
+  const m=match();m.difficulty=difficulty;m.battle={...m.battle,...armed()};m.battle.actor=1;const a=aiAction(m,1,()=>.5),r=act(m.battle,1,a);assert(!(r.finished&&r.winner===0));assert(a.type==='retreat'||r.winner===null||!r.finished);
 });
 test('UI显示挂印次数、殒爆平局和实际HP，刷新不重挂或重复扣血',()=>{
   const s=freshSession();s.tutorial={version:1,status:'completed'};s.autoAdvance=false;s.match=match();s.match.battle.hp=[15,60];s.match.battle.burn=[1,0];

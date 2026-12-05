@@ -4,7 +4,7 @@ import {CARD,METRICS} from '../dist/data.js';
 import {createMatch,dispatch,expectedPlayers,aiAction} from '../dist/engine.js';
 import {previewSkill,resolveCombatAction as resolve,expectedCombatScore} from '../dist/combat.js';
 import {scheduledStep} from '../dist/flow.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 function match(other='lujia'){
   let m=createMatch('battle',[[{id:'toad',cardId:'koujinchan'}],[{id:'enemy',cardId:other}]]);
@@ -99,11 +99,6 @@ for(const difficulty of ['easy','hard'])test(`${difficulty} AI对战可处理待
  let m=match('koujinchan');m.difficulty=difficulty;let seed=19,tick=0;const rng=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);
  while(m.status==='active'&&tick++<200){const ps=expectedPlayers(m);m=dispatch(m,ps.length?aiAction(m,ps[0],rng):{type:'advance'},rng);}
  assert.equal(m.status,'finished');assert.equal(m.inventories.flat().length,2);
-});
-test('旧存档补发一次，保留对局与已有收藏，失去后不重发',()=>{
- const s=freshSession();delete s.goldToadGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!=='koujinchan'));s.match=match();
- const before=structuredClone(s.match);assert(upgradeSession(s));assert.deepEqual(s.match.battle,before.battle);
- s.players[0].cards.pop();const n=s.players[0].cards.length;assert(!upgradeSession(s));assert.equal(s.players[0].cards.length,n);
 });
 test('玩家选择不自动推进，暂离AI可代选，暂停和后台保持待骰',()=>{
  const m=roll(match(),2);m.controls=['human','ai'];assert.equal(scheduledStep(m),null);

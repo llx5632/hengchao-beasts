@@ -29,7 +29,7 @@ export async function checkDeploy(root=new URL('../deploy/',import.meta.url),exp
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   const result=await checkDeploy();
-  for(const file of ['adventure.html','adventure.css','adventure.js','adventure-rules.js','adventure-app.js','adventure-scene.js','adventure-encounter.html']){
+  for(const file of ['match-rules.js','adventure.html','adventure.css','adventure.js','adventure-rules.js','adventure-battle.js','adventure-ui.js','adventure-map.js','adventure-map-view.js','adventure-app.js','adventure-scene.js','adventure-encounter.html']){
     const source=(await readFile(new URL(`../dist/${file}`,import.meta.url),'utf8')).replace(/\/art\/\$\{encodeURIComponent\(([^)]+)\)\}/g,'${$1}');
     const deployed=await readFile(new URL(`../deploy/${result.version}/${file}`,import.meta.url),'utf8');
     assert.equal(deployed,source,`部署冒险资源 ${file} 缺失或与源码不一致`);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,CARDS,METRICS,skillText} from '../dist/data.js';
 import {resolveCombatAction as act,previewSkill,combatStatuses,combatStatusKey,applyRpsLoss} from '../dist/combat.js';
 import {createMatch,dispatch,aiAction} from '../dist/engine.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 const id='huangjitun',instance=(id,cardId)=>({id,cardId});
 function battle(a=id,b='panjia'){return {cards:[a,b],hp:[CARD[a].hp,CARD[b].hp],remaining:[CARD[a].retreat,CARD[b].retreat]};}
@@ -108,9 +108,6 @@ test('致命反刺平局保两卡，存活反杀仅转攻击者实际实例',()=
 });
 test('存档与状态缓存区分反刺，预览无副作用且与实战完整一致',()=>{
   const b=arm(),before=structuredClone(b),pv=previewSkill(b,1,1),r=hit(b,1,1);assert.deepEqual(b,before);assert.deepEqual(pv.reflectDamage,r.effects.reflectDamage);assert.deepEqual(pv.reflectRaw,r.effects.reflectRaw);assert.equal(pv.ownHp,r.state.hp[1]);assert.equal(pv.targetHp,r.state.hp[0]);assert.notEqual(combatStatusKey(b),combatStatusKey(battle()));assert.equal(combatStatusKey(JSON.parse(JSON.stringify(b))),combatStatusKey(b));assert.match(combatStatuses(b,0)[0].label,/100%.*50.*致命/);
-});
-test('旧存档一次补发双方各一张，保留在途对局，失去后不重发',()=>{
-  const s=freshSession({laboratory:true});delete s.springPufferGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));s.match=match('lujia','liejing');const before=structuredClone(s.match.battle);assert(upgradeSession(s));assert.deepEqual(s.match.battle,before);for(const p of s.players)assert.equal(p.cards.length,CARDS.length);s.players[0].cards=s.players[0].cards.filter(c=>c.cardId!==id);assert(!upgradeSession(JSON.parse(JSON.stringify(s))));
 });
 test('确认收益：准备承接40后再40共95，高于直接两次80；弱攻消耗仅70',()=>{
   let b=battle(id,'mingnang'),prep=hit(b,0,1),counter=hit(prep.state,1,1),paid=hit(counter.state);assert.equal(prep.breakdown.damage+counter.effects.reflectDamage[1]+paid.breakdown.damage,95);assert.equal(counter.state.hp[0],70);

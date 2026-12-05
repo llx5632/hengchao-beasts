@@ -48,7 +48,7 @@ test('相同状态不重复提示，每方同一行动使用一组反馈',()=>{
   assert.equal(cues[0].changes.length,3);
 });
 
-test('绝境条件变化复用现有状态判定，兼容未补齐字段的旧战斗',()=>{
+test('绝境条件变化使用当前战斗状态判定',()=>{
   const before=battle('jinzong','panjia');before.hp[0]=70;
   const result=resolveCombatAction(before,1,{type:'attack',skill:0});
   assert(result.state.hp[0]<=60);

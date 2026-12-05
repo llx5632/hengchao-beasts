@@ -9,17 +9,11 @@ export const DIFFICULTIES=Object.freeze({
 export const normalizeDifficulty=value=>value==='hard'?'hard':'easy';
 const randomItem=(items,rng)=>items[Math.min(items.length-1,Math.floor(rng()*items.length))];
 
-function publicPointHistory(match) {
-  if(match.pointHistory)return match.pointHistory;
-  return [...match.rounds.flatMap(r=>r.comparison?[r.comparison.numbers]:[]),...(match.point?.comparisons??[]).map(c=>c.numbers)];
-}
-
 export function publicPointOpponents(match,player) {
   const other=1-player;
   if(match.point.revealed)return [adventurePointCard(match,match.point.cards[other],other)];
   const played=new Set(match.rounds.flatMap(r=>r.cards.map(c=>c.id)));
-  // Older matches without a roster retain their original public-collection estimate.
-  const publicCards=match.lineups?.[other]??match.inventories[other];
+  const publicCards=match.lineups[other];
   return publicCards.filter(c=>!played.has(c.id)).map(c=>adventurePointCard(match,c,other));
 }
 export function hardPointAction(match,player,rng=Math.random) {
@@ -28,7 +22,7 @@ export function hardPointAction(match,player,rng=Math.random) {
   if(!candidates.length)candidates=[own];
   const advantages=METRICS.map(metric=>candidates.reduce((sum,c)=>sum+Math.sign(metric.read(own)-metric.read(c)),0)/candidates.length);
   const counts=Array(POINT_NUMBERS.length).fill(1);
-  for(const numbers of publicPointHistory(match).slice(-18))counts[numbers[other]]++;
+  for(const numbers of match.pointHistory.slice(-18))counts[numbers[other]]++;
   const total=counts.reduce((sum,n)=>sum+n,0);
   const values=POINT_NUMBERS.map(value=>counts.reduce((sum,n,j)=>{
     const metric=pointMetricIndex(value+POINT_NUMBERS[j]);

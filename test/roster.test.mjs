@@ -31,7 +31,7 @@ test('未封存选卡跨序列化恢复，只保留本场合法实例；封存�
   assert.deepEqual(selectionDraft(null),[]);
 });
 
-test('单卡草稿有数量限制，旧存档无草稿可正常使用',()=>{
+test('单卡草稿有数量限制，未选择时使用空草稿',()=>{
   const m=createLocalMatch('battle',freshSession().players);
   assert.deepEqual(selectionDraft(m),[]);
   m.selectionDraft=m.inventories[0].slice(0,3).map(i=>i.id);
@@ -49,7 +49,7 @@ test('常用阵容按种类和张数匹配不同副本，不重复使用同一�
   assert.deepEqual(owned,before);assert.equal(new Set(resolvePreset(preset,replacement).ids).size,5);
 });
 
-test('保存阵容检查数量、实例和名称；旧存档兼容并保留两种模式的有效方案',()=>{
+test('保存阵容检查数量、实例和名称，两种模式的有效方案可保存续用',()=>{
   const inventory=freshSession().players[0].cards,ids=inventory.slice(0,5).map(i=>i.id);
   assert.throws(()=>createPreset('p','阵容','point',inventory,[ids[0]]));
   assert.throws(()=>createPreset('p','阵容','point',inventory,[ids[0],ids[0],...ids.slice(2)]));

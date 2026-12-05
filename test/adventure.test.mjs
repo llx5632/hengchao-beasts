@@ -5,7 +5,8 @@ import {freshSession,createLocalMatch} from '../dist/session.js';
 import {dispatch,aiAction,expectedPlayers} from '../dist/engine.js';
 import {previewSkill,resolveCombatAction} from '../dist/combat.js';
 import {publicPointOpponents} from '../dist/ai.js';
-import {createAdventure,generateAdventureMap,validateAdventureMap,availableNodes,enterAdventureNode,advanceAdventureMatch,settleAdventureEncounter,resolveAdventureEvent,adventureHp,takeAdventureReward,useAdventurePotion,awardAdventurePack,abandonAdventure} from '../dist/adventure.js';
+import {createAdventure,generateAdventureMap,validateAdventureMap,availableNodes,enterAdventureNode,advanceAdventureMatch,settleAdventureEncounter,adventureHp,takeAdventureReward,useAdventurePotion,awardAdventurePack,abandonAdventure,takeAdventureCard} from '../dist/adventure.js';
+import {readyAdventurePair} from './helpers/adventure-fixture.mjs';
 import {drawSupply} from '../dist/supply.js';
 
 const inventory=()=>freshSession({laboratory:true}).players[0].cards;
@@ -26,7 +27,18 @@ function action(run,actor=0){
   return advanceAdventureMatch(r,{type:'advance'});
 }
 
-test('500个地图种子均连通，固定第11层恢复及第12层终点，各路径精英≤3明确拼点≤4',()=>{
+function completeBattle(run,kind='win'){
+  let m=run.match;
+  while(m.status==='active'){
+    m=readyAdventurePair(m,{dispatch,aiAction});m.phase='battle-action';m.battle.actor=0;
+    if(kind==='win'){m.battle.hp[1]=1;m.battle.shield[1]=0;m=dispatch(m,{type:'attack',player:0,skill:0});}
+    else if(kind==='escape'){m.battle.remaining[0]=1;m=dispatch(m,{type:'retreat',player:0});}
+    else m=dispatch(m,{type:'surrender',player:0});
+  }
+  run.match=m;return run;
+}
+
+test('500个地图种子均连通，固定第11层恢复及第12层终点，路线允许连续精英和拼点，不受旧数量上限限制',()=>{
   for(let seed=0;seed<500;seed++)assert(validateAdventureMap(generateAdventureMap(seed)));
   const r=fresh();assert.equal(availableNodes(r).length,3);
   assert.throws(()=>enterAdventureNode(r,'3-0'),/连线/);
@@ -45,7 +57,7 @@ test('普通敌方限中高阶，精英限高阶且有独立buff，不修改定�
     const r=encounter(kind.includes('point')?'point':'battle',undefined,kind);
     assert.equal(r.match.difficulty,'hard');
     assert(r.match.inventories[1].every(c=>kind.startsWith('elite')?CARD[c.cardId].tier==='高阶':['中阶','高阶'].includes(CARD[c.cardId].tier)));
-    assert.equal(r.match.inventories[1].length,kind.includes('point')?5:1);
+    assert.equal(r.match.inventories[1].length,kind.includes('point')?5:kind.startsWith('elite')?3:2);
     if(kind.startsWith('elite'))assert(r.match.adventure.profiles[r.match.inventories[1][0].id].shield>0);
   }
   assert.deepEqual(CARDS,defs);
@@ -64,17 +76,17 @@ test('失去一张仍有5张，后续可拼点；不足5张触发拼点才失败
   const r=fresh();r.team.pop();r.map[0][0].type='point';assert.equal(enterAdventureNode(r,'1-0').status,'encounter');
   r.team.pop();assert.equal(r.status,'map');assert.equal(enterAdventureNode(r,'1-0').status,'lost');
   r.map[0][0].type='event';r.map[0][0].event='point';const e=enterAdventureNode(r,'1-0');
-  assert.equal(e.status,'event');assert.equal(resolveAdventureEvent(e,true).status,'lost');
+  assert.equal(e.status,'lost');
 });
 test('战斗伤势保留，休息不累积跨参战；连续两个非战斗节点后第三次满血',()=>{
   let r=action(encounter());const used=r.team[0].id;
   r.match.battle.hp[0]=20;r.match.battle.hp[1]=1;
-  r=advanceAdventureMatch(r,{type:'attack',player:0,skill:0});assert.equal(r.match.winner,0);
-  r=settleAdventureEncounter(r);assert.equal(r.team[0].hp,20);assert.equal(r.team[0].rest,0);
+  r=advanceAdventureMatch(r,{type:'attack',player:0,skill:0});r=completeBattle(r);assert.equal(r.match.winner,0);
+  r=settleAdventureEncounter(r);if(r.status==='loot')r=takeAdventureCard(r,r.pendingCards[0].id,{skip:true});assert.equal(r.team[0].hp,20);assert.equal(r.team[0].rest,0);
   r=takeAdventureReward(r,'potion');
   for(const floor of [2,3]){
-    const n=availableNodes(r)[0];n.type='event';n.event='recruit';
-    r=resolveAdventureEvent(enterAdventureNode(r,n.id),false);
+    const n=availableNodes(r)[0];n.type='event';n.event='potion';
+    r=enterAdventureNode(r,n.id);
     assert.equal(r.team.find(c=>c.id===used).rest,floor-1);
     assert.equal(adventureHp(r.team.find(c=>c.id===used)),floor===2?20:75);
   }
@@ -90,27 +102,27 @@ test('拼点无论是否上场都休息一次，五小局不计五次，伤势�
 test('节点败北只移除实际失卡，没有额外奖励但仍可继续；结算不能重放',()=>{
   let r=action(encounter(),1);const lost=r.team[0].id;
   r.match.battle.hp[0]=1;r=advanceAdventureMatch(r,{type:'attack',player:1,skill:0});
-  assert.equal(r.match.winner,1);r=settleAdventureEncounter(r);
-  assert.equal(r.team.length,5);assert(!r.team.some(c=>c.id===lost));assert.equal(r.status,'map');assert.equal(r.offers.length,0);
+  r=completeBattle(r,'loss');assert.equal(r.match.winner,1);r=settleAdventureEncounter(r);
+  assert.equal(r.team.length,3);assert(!r.team.some(c=>c.id===lost));assert.equal(r.status,'map');assert.equal(r.offers.length,0);
   assert.throws(()=>settleAdventureEncounter(r),/尚未结束/);assert(availableNodes(r).length);
 });
 test('成功撤退保卡且不领奖，最终挑战撤退仍失败',()=>{
   for(const final of [false,true]){
-    let r=action(encounter());if(final)r.node.type='final';
+    let r=action(encounter('battle',undefined,final?'final':'battle'));
     r.match.battle.remaining[0]=1;r=advanceAdventureMatch(r,{type:'retreat',player:0});
-    r=settleAdventureEncounter(r);assert.equal(r.team.length,6);assert.equal(r.status,final?'lost':'map');
+    r=completeBattle(r,'escape');r=settleAdventureEncounter(r);assert.equal(r.team.length,6);assert.equal(r.status,final?'lost':'map');
   }
 });
 test('节点奖励只取一次，强化封顶且只写冒险卡；药品只在节点间使用并实际消耗',()=>{
   const defs=structuredClone(CARDS);let r=fresh();r.status='reward';r.offers=['damage0','shield','point'];
-  const id=r.team[0].id;r.team[0].damage[0]=10;r=takeAdventureReward(r,'damage0',id);assert.equal(r.team[0].damage[0],15);
+  const id=r.team[0].id;r.boosts.damage[0]=10;r=takeAdventureReward(r,'damage0',id);assert.equal(r.boosts.damage[0],15);
   assert.throws(()=>takeAdventureReward(r,'shield',id),/本次提供/);
   r.potions=1;r.team[0].hp=20;r.team[0].rest=0;r=useAdventurePotion(r,id);assert.equal(r.team[0].hp,50);assert.equal(r.potions,0);
   assert.throws(()=>useAdventurePotion(r,id),/不能使用/);assert.deepEqual(CARDS,defs);
 });
 test('精英buff不随赢卡转移，新获冒险副本满血，没有强化',()=>{
   let r=action(encounter('battle',undefined,'elite-battle'));const enemy=r.match.inventories[1][0];
-  r.match.battle.hp[1]=1;r.match.battle.shield[1]=0;r=advanceAdventureMatch(r,{type:'attack',player:0,skill:0});r=settleAdventureEncounter(r);
+  r.match.battle.hp[1]=1;r.match.battle.shield[1]=0;r=advanceAdventureMatch(r,{type:'attack',player:0,skill:0});r=completeBattle(r);r=settleAdventureEncounter(r);r=takeAdventureCard(r,enemy.id);
   const acquired=r.team.find(c=>c.id===enemy.id);assert(acquired);assert.equal(acquired.shield,0);assert.deepEqual(acquired.damage,[0,0]);assert.equal(acquired.hp,CARD[acquired.cardId].hp);
 });
 test('双生只绑定冒险小队内副本，转换保留伤势并记两卡参战；刷新不补血',()=>{
@@ -151,10 +163,10 @@ test('固定恢复不复活已失卡，最终胜利只发一次包且开包走�
   r.floor=10;r.position='10-0';r.team.pop();for(const c of r.team){c.hp=1;c.rest=0;}
   r=enterAdventureNode(r,'11-0');assert.equal(r.team.length,5);assert(r.team.every(c=>c.hp===CARD[c.cardId].hp));
   let final=enterAdventureNode(r,'12-0');final=action(final);final.match.battle.hp[1]=1;final.match.battle.shield[1]=0;
-  final=advanceAdventureMatch(final,{type:'attack',player:0,skill:0});final=settleAdventureEncounter(final);assert.equal(final.status,'won');
-  session.adventure=final;const credited=awardAdventurePack(session);assert.equal(credited.supply.packs,1);assert.deepEqual(credited.players,original);
+  final=advanceAdventureMatch(final,{type:'attack',player:0,skill:0});final=completeBattle(final);final=settleAdventureEncounter(final);assert.equal(final.status,'won');
+  session.adventure=final;const credited=awardAdventurePack(session);assert.equal(credited.supply.packs,5);assert.deepEqual(credited.players,original);
   assert.deepEqual(awardAdventurePack(credited),credited);
   credited.supply.streak=9;const opened=drawSupply(credited,1,()=>.999,()=> 'adventure-pack-test');
-  assert.equal(opened.supply.packs,1);assert.equal(opened.supply.streak,0);assert.equal(opened.players[0].cards.length,original[0].cards.length+1);
+  assert.equal(opened.supply.packs,5);assert.equal(opened.supply.streak,0);assert.equal(opened.players[0].cards.length,original[0].cards.length+1);
   assert.equal(abandonAdventure(fresh()).status,'lost');
 });

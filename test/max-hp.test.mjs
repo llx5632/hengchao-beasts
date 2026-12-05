@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,METRICS,skillText} from '../dist/data.js';
 import {percentMaxHpBonus,resolveCombatAction as act,previewSkill} from '../dist/combat.js';
 import {createMatch,dispatch,aiAction} from '../dist/engine.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 const id='shishayishi',skill=CARD[id].skills[1];
 const battle=(b='panjia')=>({cards:[id,b],hp:[135,CARD[b].hp],remaining:[3,CARD[b].retreat]});
@@ -31,6 +31,5 @@ for(const difficulty of ['easy','hard']){
  test(`${difficulty} AI按薄血/厚血适配横剪与蚀咬`,()=>{for(const [other,index] of [['tanling',0],['panjia',1],['chihoubaolong',1]]){const m=match(other);m.difficulty=difficulty;const a=aiAction(m,0,()=>.5);assert.equal(a.type,'attack');assert.equal(a.skill,index);}});
  test(`${difficulty} AI识别47反刺后存活，避免50反刺致败`,()=>{const m=match('huangjitun');m.difficulty=difficulty;m.battle=ward(m.battle);m.battle.hp=[48,80];const a=aiAction(m,0,()=>.5);assert.equal(a.type,'attack');assert.equal(a.skill,1);});
 }
-test('存档补发一次保留既有对局，失去卡后不重复补发',()=>{const s=freshSession();delete s.sandAntlionGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));s.match=match();const before=structuredClone(s.match.battle);assert(upgradeSession(s));assert.deepEqual(s.match.battle,before);assert(s.players.every(p=>p.cards.some(c=>c.cardId===id)));s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));assert(!upgradeSession(s));assert(s.players.every(p=>!p.cards.some(c=>c.cardId===id)));});
 test('真实UI明示最大HP160、25%取整40及单笔60，实际出手与刷新存档一致',()=>{const s=freshSession();s.tutorial={version:1,status:'completed'};s.autoAdvance=false;s.match=match();const h=appHarness(s);assert.match(h.app.innerHTML,/目标最大HP160的25%/);assert.match(h.app.innerHTML,/向下取整40，追加最多50/);assert.match(h.app.innerHTML,/基础20＋最大HP追加40＝60/);h.click('attack',{skill:'1'});const stored=JSON.parse(h.storage.get(SAVE_KEY));assert.equal(stored.match.battle.hp[1],100);const resumed=appHarness(stored);assert.equal(resumed.run('store.match.battle.hp[1]'),100);assert.deepEqual(JSON.parse(resumed.storage.get(SAVE_KEY)).players,stored.players);});
 test('UI反刺预览47后自己剩1与横剪致败，双方最终HP准确',()=>{const s=freshSession();s.tutorial={version:1,status:'completed'};s.autoAdvance=false;s.match=match('huangjitun');s.match.battle=ward(s.match.battle);s.match.battle.hp=[48,80];const h=appHarness(s);assert.match(h.app.innerHTML,/自己最终HP：48 → 1/);assert.match(h.app.innerHTML,/自己最终HP：48 → 0/);h.click('attack',{skill:'1'});assert.equal(h.run('store.match.battle.hp[0]'),1);assert.equal(h.run('store.match.status'),'active');});

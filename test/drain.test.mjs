@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,METRICS,skillText} from '../dist/data.js';
 import {resolveCombatAction as act,previewSkill} from '../dist/combat.js';
 import {createMatch,dispatch,aiAction} from '../dist/engine.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 const id='luwenzhi',battle=(other='panjia',hp=40)=>({cards:[id,other],hp:[hp,CARD[other].hp],remaining:[1,CARD[other].retreat]});
 const hit=(b,skill=1)=>act(b,0,{type:'attack',skill});
@@ -29,5 +29,4 @@ test('回血仍不足抵挡行动末时正常判负，不能多治疗一次',()=
 test('反刺与旧伤先结清才治疗，不把自己受伤作为汲取来源',()=>{const b=ward(battle('huangjitun',60));b.debt=[10,0];const r=hit(b);assert.equal(r.effects.settled[0],10);assert.equal(r.effects.healing,12);assert.equal(r.state.hp[0],37);});
 test('基础撤退1直接成功，不攻击不汲取，属性直胜沿用',()=>{const r=act(battle(),0,{type:'retreat'});assert(r.finished);assert.equal(r.effects.healing,0);assert.equal(match('tanling').winner,0);assert.equal(match('xuanjiao').winner,1);});
 for(const difficulty of ['easy','hard'])test(`${difficulty} AI按满血和受伤选择，尊重致命反刺风险`,()=>{let m=match('woxu');m.difficulty=difficulty;assert.equal(aiAction(m,0,()=>.5).skill,0);m.battle.hp[0]=40;m.battle.remaining[0]=3;assert.equal(aiAction(m,0,()=>.5).skill,1);m=match('huangjitun');m.difficulty=difficulty;m.battle=ward(m.battle);m.battle.hp=[30,80];m.battle.remaining[0]=3;const a=aiAction(m,0,()=>.5);assert(a.type==='retreat'||a.skill===1);});
-test('旧存档补发一次且保留旧对局，失去不重发',()=>{const s=freshSession();delete s.dewLeechGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));s.match=match();const before=structuredClone(s.match.battle);assert(upgradeSession(s));assert.deepEqual(s.match.battle,before);assert(s.players.every(p=>p.cards.some(c=>c.cardId===id)));s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));assert(!upgradeSession(s));});
 test('真实UI明确回血基数与最终HP，刷新不重复治疗',()=>{const s=freshSession();s.tutorial={version:1,status:'completed'};s.autoAdvance=false;s.match=match();s.match.battle.hp[0]=40;const h=appHarness(s);assert.match(h.app.innerHTML,/实际直接扣血25×50%向下取整12/);assert.match(h.app.innerHTML,/自己最终HP：40 → 52/);h.click('attack',{skill:'1'});const stored=JSON.parse(h.storage.get(SAVE_KEY));assert.equal(stored.match.battle.hp[0],52);const resumed=appHarness(stored);assert.equal(resumed.run('store.match.battle.hp[0]'),52);});

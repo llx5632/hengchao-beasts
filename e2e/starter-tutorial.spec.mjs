@@ -1,4 +1,4 @@
-import {test,expect,session,openSession,saved,noOverflow,freshSession,CARDS,createLocalMatch} from './fixtures.mjs';
+import {test,expect,session,openSession,saved,noOverflow,loadedImages,freshSession,CARDS,createLocalMatch} from './fixtures.mjs';
 import {STARTERS,CARD} from '../dist/data.js';
 import {beginTutorialLesson} from '../dist/tutorial.js';
 const act=(page,action)=>page.locator(`button[data-action="tutorial-${action}"]`).click({timeout:10000});
@@ -44,23 +44,21 @@ test('完整教学按单抽、两次十连、高阶保障、实际收藏、结�
   await act(page,'collection-done');await expect(page.locator('#tutorial-heading')).toContainText('教学结束');
   await act(page,'explore');expect((await saved(page)).tutorial.status).toBe('completed');
 });
-test('旧存档统一重置一次，旧对局余额与领取记录清零，刷新不重新补卡',async({page})=>{
-  const old=session();delete old.collectionRevision;old.match=createLocalMatch('point',old.players);old.supply.shards=500;old.supply.tutorialDraws=3;old.supply.streak=9;
+test('旧规则只取消对局，收藏余额及已领教学奖励保留，刷新不重置',async({page})=>{
+  const old=session();delete old.collectionRevision;old.match=createLocalMatch('point',old.players);delete old.match.rulesRevision;old.supply.shards=500;old.supply.packs=3;old.supply.tutorialDraws=3;old.supply.streak=9;
   old.tutorial={version:1,status:'completed'};old.musicVolume=11;
-  await openSession(page,old);await expect(page.locator('#dialog')).toContainText('欢迎来到衡潮群岛');
-  const value=await saved(page);expect(value.match).toBeNull();expect(value.players[0].cards.map(i=>i.cardId)).toEqual(STARTERS);
-  expect(value.players[1].cards.length).toBe(CARDS.length);expect(value.supply.shards).toBe(0);expect(value.supply.streak).toBe(0);expect(value.supply.tutorialDraws).toBe(0);expect(value.musicVolume).toBe(11);
-  await act(page,'skip');await page.getByRole('button',{name:'谱印补给',exact:true}).click();await page.getByRole('button',{name:'抽取一次',exact:true}).click();
-  await expect(page.locator('.supply-reward')).toHaveCount(1);const after=await saved(page);
-  await page.reload();expect((await saved(page)).supply).toEqual(after.supply);expect((await saved(page)).players).toEqual(after.players);await noOverflow(page);
+  await openSession(page,old);await expect(page.getByRole('button',{name:'恢复全部卡牌',exact:true})).toBeVisible();
+  const value=await saved(page);expect(value.match).toBeNull();expect(value.players).toEqual(old.players);expect(value.supply).toEqual(old.supply);expect(value.musicVolume).toBe(11);expect(value.tutorial.status).toBe('completed');
+  await page.reload();expect((await saved(page)).supply).toEqual(value.supply);expect((await saved(page)).players).toEqual(value.players);expect((await saved(page)).match).toBeNull();await noOverflow(page);
 });
+
 test('抽卡教学暂停刷新续进度，已领取的教学奖励不会因重温重复发放',async({page})=>{
   const value=freshSession();value.tutorial=beginTutorialLesson(null,'supply');value.musicEnabled=false;value.effectsEnabled=false;
   await openSession(page,value);await drawLesson(page);await act(page,'pause');await page.reload();
   await page.getByRole('button',{name:'继续新手教程',exact:true}).click();
   await expect(page.locator('#tutorial-heading')).toContainText('首次十连');
   await drawLesson(page);await drawLesson(page);const before=await saved(page);
-  await act(page,'supply-done');await act(page,'collection-open');await page.reload();
+  await act(page,'supply-done');await act(page,'collection-open');await loadedImages(page,'.tutorial-collection-grid img');await page.reload();
   await expect(page.locator('.tutorial-collection-count')).toContainText(`当前持有 ${before.players[0].cards.length} 张`);
   await act(page,'collection-done');await act(page,'explore');await page.getByRole('button',{name:'抽卡教学',exact:true}).click();
   await expect(page.locator('[data-action="tutorial-supply-draw"]')).toHaveCount(0);

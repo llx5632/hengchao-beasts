@@ -68,7 +68,7 @@ test('直接反杀、成功撤退和投降清空状态；新伤致命不再赋�
   const m=match();m.battle.seal=[true,false];m.battle.debt=[0,10];const end=dispatch(m,{type:'surrender',player:0});
   assert.deepEqual(end.battle.seal,[false,false]);assert.deepEqual(end.battle.debt,[0,0]);
 });
-test('猜拳与序列化不消耗状态，AI缓存分别区分保护和旧伤，旧规则迁移保留收藏',()=>{
+test('猜拳与序列化不消耗状态，AI缓存区分保护和旧伤，过期规则取消对局并保留收藏',()=>{
   let m=match();m.phase='rps';m.battle.seal=[true,false];m.battle.debt=[0,17];
   const key=combatStatusKey(m.battle);assert.notEqual(key,combatStatusKey({...m.battle,debt:[0,18]}));
   m=dispatch(m,{type:'rps',player:0,value:'rock'});m=dispatch(m,{type:'rps',player:1,value:'rock'});

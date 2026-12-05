@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,METRICS,skillText} from '../dist/data.js';
 import {resolveCombatAction as act,previewSkill,retreatTradeBonus} from '../dist/combat.js';
 import {createMatch,dispatch,aiAction} from '../dist/engine.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 const id='suizongjuxiang';
 const battle=(remaining=3,other=id)=>({cards:[id,other],hp:[280,CARD[other].hp],remaining:[4,remaining]});
@@ -29,5 +29,4 @@ test('自己撤退4→3不发动逐客且正常结行动末',()=>{const b=battle
 test('另一方使用逐客也正确减少目标而非自己',()=>{const r=act(battle(),1,{type:'attack',skill:1});assert.deepEqual(r.state.remaining,[3,3]);assert.deepEqual(r.state.hp,[170,280]);});
 test('属性揭牌草胜岩、火胜草保持，其他中立进入战斗',()=>{assert.equal(match('panjia').winner,0);assert.equal(match('tanling').winner,1);for(const other of ['woxu','xuanjiao',id])assert.equal(match(other).status,'active');});
 for(const difficulty of ['easy','hard'])test(`${difficulty} AI按真实逐客及1点时横撞作选择，不因动态110改变拼点`,()=>{const m=match();m.difficulty=difficulty;m.battle.remaining[1]=3;m.battle.hp[1]=100;assert.equal(aiAction(m,0,()=>.5).skill,1);m.battle.remaining[1]=1;m.battle.hp[1]=60;assert.equal(aiAction(m,0,()=>.5).skill,0);});
-test('旧存档双方各补发一次，保留旧对局和规则版本，失去不重发',()=>{const s=freshSession();delete s.grainElephantGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));s.match=match('cangquanyuan');const before=structuredClone(s.match.battle),rev=s.match.rulesRevision;assert(upgradeSession(s));assert.deepEqual(s.match.battle,before);assert.equal(s.match.rulesRevision,rev);assert(s.players.every(p=>p.cards.filter(c=>c.cardId===id).length===1));s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));assert(!upgradeSession(s));});
 test('真实UI预览110及3→2，行动和刷新不重复扣撤退',()=>{const s=freshSession();s.tutorial={version:1,status:'completed'};s.autoAdvance=false;s.match=match();s.match.battle.remaining[1]=3;const h=appHarness(s);assert.match(h.app.innerHTML,/对方剩余撤退 3 → 2/);assert.match(h.app.innerHTML,/本次伤害＋70/);h.click('attack',{skill:'1'});const stored=JSON.parse(h.storage.get(SAVE_KEY));assert.equal(stored.match.battle.remaining[1],2);assert.equal(stored.match.battle.hp[1],170);const resumed=appHarness(stored);assert.equal(resumed.run('store.match.battle.remaining[1]'),2);});

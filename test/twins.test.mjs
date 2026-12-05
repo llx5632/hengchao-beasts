@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CARD, METRICS, CARDS } from '../dist/data.js';
 import { resolveCombatAction as act, previewSkill, combatStatusKey, battleActions } from '../dist/combat.js';
 import { createMatch, dispatch, aiAction, expectedPlayers } from '../dist/engine.js';
-import { freshSession, upgradeSession, createLocalMatch, SAVE_KEY } from '../dist/session.js';
+import { freshSession, createLocalMatch, SAVE_KEY } from '../dist/session.js';
 import { appHarness } from './helpers/app-harness.mjs';
 
 function match(a='zhoulan', b='tanling', pair=true) {
@@ -122,14 +122,6 @@ test('双生拼点四项平手后正常重比，身高和体重各自获胜，�
     for(const p of [0,1])m=dispatch(m,{type:'point',player:p,value:numbers[p]});
     assert.equal(m.rounds[0].winner,winner);assert.equal(m.transfers.length,1);
   }
-});
-test('老存档仅补发两张新卡一次，保留在途旧对局；丢失或转移后不重发',()=>{
-  const s=freshSession({laboratory:true});delete s.twinCardsGranted;
-  s.players.forEach(p=>p.cards=p.cards.filter(c=>!['zhoulan','yelan'].includes(c.cardId)));
-  s.match=createLocalMatch('battle',s.players);const before=structuredClone(s.match);
-  assert(upgradeSession(s));assert.deepEqual(s.match.selections,before.selections);assert.equal(s.players[0].cards.length,CARDS.length);
-  const granted=s.players[0].cards.pop();s.players[1].cards.push(granted);
-  const loaded=JSON.parse(JSON.stringify(s));assert(!upgradeSession(loaded));assert.deepEqual(loaded.players,s.players);
 });
 for(const difficulty of ['easy','hard'])test(`${difficulty} AI能转换弥补不利属性、兑现斩杀及完成双生对局`,()=>{
   let m=match();m.difficulty=difficulty;m.battle.hp[1]=60;

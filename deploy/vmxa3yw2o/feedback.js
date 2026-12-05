@@ -63,7 +63,7 @@ export function matchFeedback(before, after) {
   const cues = [];
   if(after.mode==='point'&&before.phase==='select'&&after.phase==='lineup-reveal')cues.push({kind:'seal'});
   if(after.mode==='point'&&before.phase==='lineup-reveal'&&after.phase==='between')cues.push({kind:'shuffle'});
-  if (after.mode === 'battle' && !before.battle && after.battle) {
+  if (after.mode === 'battle' && ((!before.battle&&after.battle)||(after.expedition&&before.phase==='select'&&after.phase==='battle-reveal'))) {
     cues.push({kind:'reveal'});
     if (after.transfers.at(-1)?.reason === '属性克制') cues.push({kind:'advantage',p:after.winner});
   }
@@ -74,7 +74,7 @@ export function matchFeedback(before, after) {
     if(statuses.length)cues.at(-1).gap=300;
     cues.push(...statuses);
   }
-  if (after.mode === 'battle' && ['battle-turn','finished'].includes(after.phase)) {
+  if (after.mode === 'battle' && ['battle-turn','battle-replace','finished'].includes(after.phase)) {
     cues.push(...(after.battle?.last?.feedback ?? []));
   }
   if (after.mode === 'point' && ['point-tie','round-result'].includes(after.phase)) {
@@ -88,7 +88,7 @@ export function matchFeedback(before, after) {
       cues.push({kind:'point-result',tie:after.phase==='point-tie'});
     }
   }
-  const awards = after.transfers.slice(before.transfers.length);
+  const awards = after.expedition?[]:after.transfers.slice(before.transfers.length);
   if(after.status==='finished'&&before.status!=='finished'){
     const escaped=cues.some(cue=>cue.kind==='retreat'&&cue.escaped);
     cues.push({kind:after.winner===null?'draw':after.winner===0?'victory':'defeat',p:after.winner,escaped,terminal:true});

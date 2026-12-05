@@ -10,14 +10,17 @@ function combat(a,b,hp,remaining,difficulty='hard') {
   return {difficulty,phase:'battle-action',battle:{cards:[a,b],hp,remaining,actor:0,last:null}};
 }
 function point(own='mingjing',other='panjia') {
-  const inventories=[[{id:'a-current',cardId:other}],[{id:'b-current',cardId:own}]];
-  const m=createMatch('battle',inventories);
-  Object.assign(m,{difficulty:'hard',mode:'point',phase:'point',point:{cards:inventories.map(a=>a[0]),revealed:false,comparisons:[]},pointHistory:[]});
+  const inventories=[other,own].map((cardId,p)=>Array.from({length:5},(_,i)=>({id:`point-${p}-${i}`,cardId})));
+  let m=createMatch('point',inventories);
+  for(const player of [0,1])m=dispatch(m,{type:'select',player,ids:inventories[player].map(c=>c.id)},()=>.999);
+  for(const player of [0,1])m=dispatch(m,{type:'lineup-ready',player},()=>.999);
+  for(const player of [0,1])m=dispatch(m,{type:'decision',player,value:'continue'});
+  m.difficulty='hard';
   return m;
 }
 const repeatOnes=()=>Array.from({length:12},()=>[1,2]);
 
-test('难度默认简单，旧值兼容，新对局和序列化保留高难度',()=>{
+test('难度默认简单，非法值使用默认，新对局和序列化保留高难度',()=>{
   const session=freshSession();
   assert.equal(session.difficulty,'easy');
   assert.equal(normalizeDifficulty(undefined),'easy');
@@ -62,7 +65,7 @@ test('高难度不接触对手暗牌、选卡、未揭晓数字或未来队列',
   assert.ok([0,6].includes(aiAction(m,1,()=>.5).value));
 });
 
-test('亮牌后可以读取对方真实卡，未知时只用公开收藏估计',()=>{
+test('亮牌后可以读取对方真实卡，未知时只用公开阵容估计',()=>{
   const m=point();m.point.revealed=true;
   let reads=0;
   Object.defineProperty(m.point.cards,0,{get:()=>{reads++;return {id:'shown',cardId:'panjia'};}});
@@ -102,7 +105,7 @@ test('只有双方同时揭晓后才记入公开出点历史，平手重比也�
   for(const player of [0,1])m=dispatch(m,{type:'lineup-ready',player},()=>.999);
   for(const player of [0,1])m=dispatch(m,{type:'decision',player,value:'continue'});
   m=dispatch(m,{type:'point',player:0,value:3});
-  assert.equal(m.pointHistory,undefined);
+  assert.deepEqual(m.pointHistory,[]);
   m=dispatch(m,{type:'point',player:1,value:4});
   assert.deepEqual(m.pointHistory,[[3,4]]);
   assert.equal(m.difficulty,'hard');

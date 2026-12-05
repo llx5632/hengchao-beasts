@@ -1,5 +1,6 @@
-import {test,expect,session,openSession,saved,noOverflow,loadedImages,adventure,dispatch,CARD,SAVE_KEY} from './fixtures.mjs';
+import {test,expect,session,openSession,saved,noOverflow,loadedImages,adventure,dispatch,aiAction,CARD,SAVE_KEY} from './fixtures.mjs';
 
+import {lastAdventureOpponent,lastAdventurePlayer} from '../test/helpers/adventure-fixture.mjs';
 function runSession(kind='battle',stage='map'){
   const s=session(),cards=s.players[0].cards;s.autoAdvance=false;
   let r=adventure.createAdventure(cards,cards.slice(0,6).map(c=>c.id),102);
@@ -11,6 +12,7 @@ function battleAction(s){
   let r=s.adventure,m=r.match;
   m=dispatch(m,{type:'select',player:0,ids:[r.team[0].id]});
   m=dispatch(m,{type:'select',player:1,ids:[m.inventories[1][0].id]});
+  if(s.adventure.node.type==='final')m=lastAdventureOpponent(m,{dispatch,aiAction});
   m=dispatch(m,{type:'advance'});
   for(const p of [0,1])m=dispatch(m,{type:'rps',player:p,value:p===0?'rock':'scissors'});
   r.match=dispatch(m,{type:'advance'});return s;
@@ -65,7 +67,7 @@ test('冒险准备支持搜索属性筛选，六个编队位置跨筛选保留�
 test('冒险航图预览不推进节点，药品和路线定位保留实际小队状态',async({page},info)=>{
   const s=runSession();s.adventure.team[0].hp=20;s.adventure.team[0].rest=0;s.adventure.potions=1;s.adventure.map[0][1].type='point';
   await openAdventure(page,s);await expect(page.getByRole('progressbar',{name:'已完成路线层数'})).toHaveAttribute('aria-valuenow','0');
-  await expect(page.locator('.adv-map-legend>span')).toHaveCount(6);await expect(page.locator('.adv-node')).toHaveCount(32);
+  await expect(page.locator('.adv-map-legend>span')).toHaveCount(7);await expect(page.locator('.adv-map-legend')).toContainText('商人');await expect(page.locator('.adv-node')).toHaveCount(32);
   await page.locator('.adv-node[data-id="1-1"]').focus();await expect(page.locator('#adventure-route-preview')).toContainText('普通拼点');
   expect((await saved(page)).adventure.completed).toEqual([]);
   await page.getByRole('button',{name:'使用疗伤药',exact:true}).click();
@@ -89,7 +91,7 @@ test('冒险入口位于对局大厅旁，独立页面高亮导航且支持返�
   await page.screenshot({path:`browser-results/adventure-nav-page-${info.project.name}.png`});
   await page.reload();await expect(selected).toHaveAttribute('aria-current','page');
   await page.getByRole('link',{name:'对局大厅',exact:true}).click();await expect(page.getByRole('button',{name:'对局大厅',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'我的收藏',exact:true}).click();await page.getByRole('link',{name:'冒险模式',exact:true}).click();
+  await page.getByRole('button',{name:'我的收藏',exact:true}).click();await loadedImages(page,'.collection-grid img');await page.getByRole('link',{name:'冒险模式',exact:true}).click();
   await expect(page).toHaveURL(/adventure\.html$/);await expect(page.getByRole('heading',{name:'群岛冒险',exact:true})).toBeVisible();
   expect((await saved(page)).players).toEqual(s.players);
 });
@@ -125,7 +127,7 @@ test('战斗选卡草稿和AI封存刷新续玩，战胜后只领一次局内奖
   await expect.poll(async()=>(await saved(page)).adventure.match.phase).toBe('battle-reveal');
   await noOverflow(page);
   // Resume an injured enemy at a real action boundary, using the deployment engine.
-  const current=await saved(page);let m=dispatch(current.adventure.match,{type:'advance'});
+  const current=await saved(page);let m=lastAdventureOpponent(current.adventure.match,{dispatch,aiAction});m=dispatch(m,{type:'advance'});
   for(const p of [0,1])m=dispatch(m,{type:'rps',player:p,value:p===0?'rock':'scissors'});
   current.adventure.match=dispatch(m,{type:'advance'});current.adventure.match.battle.hp[1]=1;current.adventure.match.battle.shield[1]=0;
   await page.evaluate(({key,value})=>localStorage.setItem(key,JSON.stringify(value)),{key:SAVE_KEY,value:current});await page.reload();
@@ -134,6 +136,7 @@ test('战斗选卡草稿和AI封存刷新续玩，战胜后只领一次局内奖
   await page.locator('[data-action="attack"]').first().click();
   await expect(page.locator('.result-title')).toContainText('探索者 胜利');
   await page.getByRole('button',{name:'结算节点并返回路线'}).click();
+  await page.getByRole('button',{name:'领取此卡',exact:true}).first().click();
   await expect(page.getByRole('heading',{name:'挑战成功 · 奖励三选一'})).toBeVisible();
   await expect(page.getByRole('button',{name:'领取此奖励'})).toHaveCount(3);
   await page.getByRole('button',{name:'领取此奖励'}).first().click();await page.reload();
@@ -141,11 +144,11 @@ test('战斗选卡草稿和AI封存刷新续玩，战胜后只领一次局内奖
   expect(after.players).toEqual(s.players);await noOverflow(page);
 });
 test('投降只失去冒险副本，继续下一层且无法返回旧节点',async({page})=>{
-  const s=battleAction(runSession('battle','encounter'));await openNodeScene(page,s);
+  const s=battleAction(runSession('battle','encounter'));s.adventure.match=lastAdventurePlayer(s.adventure.match,{dispatch,aiAction});await openNodeScene(page,s);
   await page.getByRole('button',{name:'投降',exact:true}).click();
   await page.getByRole('button',{name:'投降并失去当前卡',exact:true}).click();
   await page.getByRole('button',{name:'结算节点并返回路线'}).click();
-  const after=await saved(page);expect(after.adventure.team.length).toBe(5);expect(after.players).toEqual(s.players);
+  const after=await saved(page);expect(after.adventure.team.length).toBe(3);expect(after.players).toEqual(s.players);
   await expect(page.locator('[data-id="1-0"]')).toBeDisabled();
   await expect(page.locator('.adv-node.available').first()).toBeEnabled();await noOverflow(page);
 });
@@ -172,7 +175,7 @@ test('拼点真实五小局可完成，隐藏队列且整场只结算一个节�
 test('事件暗中拼点检查五张资格，不发未通关奖励',async({page})=>{
   const s=runSession();s.adventure.map[0][0].type='event';s.adventure.map[0][0].event='point';s.adventure.team.splice(4);
   await openAdventure(page,s);await page.locator('[data-id="1-0"]').click();
-  await page.getByRole('button',{name:'深入调查'}).click();
+
   await expect(page.getByRole('heading',{name:'冒险结束'})).toBeVisible();
   await expect(page.getByText('触发拼点时小队不足5张，冒险失败。',{exact:true})).toBeVisible();
   expect((await saved(page)).supply.packs).toBe(0);
@@ -190,29 +193,32 @@ test('终点通关只存包，可稍后统一抽取；保存失败和刷新不�
   await page.evaluate(()=>{Storage.prototype.setItem=window.realSetItem;});await page.getByRole('button',{name:'重试保存'}).click();
   await expect(page).toHaveURL(/adventure\.html$/,{timeout:10000});await page.waitForLoadState('load');
   await expect(page.getByRole('heading',{name:'冒险通关'})).toBeVisible();
-  await page.reload();expect((await saved(page)).supply.packs).toBe(1);expect((await saved(page)).players).toEqual(s.players);
+  await page.reload();expect((await saved(page)).supply.packs).toBe(5);expect((await saved(page)).players).toEqual(s.players);
   expect((await saved(page)).supply.draws).toBe(0);
   await page.getByRole('button',{name:'稍后开启',exact:true}).click();await page.reload();
-  expect((await saved(page)).adventure.packDeferred).toBe(true);expect((await saved(page)).supply.packs).toBe(1);
+  expect((await saved(page)).adventure.packDeferred).toBe(true);expect((await saved(page)).supply.packs).toBe(5);
   await page.getByRole('link',{name:'立即开启',exact:true}).click();
   await expect(page.getByRole('heading',{name:'谱印补给',exact:true})).toBeVisible();
-  await expect(page.locator('[data-supply-packs]')).toHaveText('1');expect((await saved(page)).supply.draws).toBe(0);
+  await expect(page.locator('[data-supply-packs]')).toHaveText('5');expect((await saved(page)).supply.draws).toBe(0);
   await page.evaluate(()=>{window.realSetItem=Storage.prototype.setItem;Storage.prototype.setItem=function(){throw Error('quota');};});
   await page.getByRole('button',{name:'抽取一次',exact:true}).click();
-  await expect(page.getByRole('button',{name:'重试保存'})).toBeVisible();expect((await saved(page)).supply.packs).toBe(1);expect((await saved(page)).supply.draws).toBe(0);
+  await expect(page.getByRole('button',{name:'重试保存'})).toBeVisible();expect((await saved(page)).supply.packs).toBe(5);expect((await saved(page)).supply.draws).toBe(0);
   await page.evaluate(()=>{Storage.prototype.setItem=window.realSetItem;});await page.getByRole('button',{name:'重试保存'}).click();
   await page.getByRole('button',{name:'跳过动画，查看全部结果',exact:true}).click();await page.reload();
-  const after=await saved(page);expect(after.supply.packs).toBe(1);expect(after.players[0].cards.length).toBe(s.players[0].cards.length+1);expect(after.supply.streak).toBe(0);expect(after.supply.draws).toBe(1);
+  const after=await saved(page);expect(after.supply.packs).toBe(5);expect(after.players[0].cards.length).toBe(s.players[0].cards.length+1);expect(after.supply.streak).toBe(0);expect(after.supply.draws).toBe(1);
   await expect(page.getByRole('button',{name:'抽取一次',exact:true})).toBeEnabled();await noOverflow(page);
 });
 
 test('地图节点直接打开原战斗场景，暂停返回后保留伤势与节点进度',async({page})=>{
   const s=runSession();s.adventure.team[0].hp=20;s.adventure.team[0].rest=0;
-  await openAdventure(page,s);await page.locator('[data-id="1-0"]').click();
+  await openAdventure(page,s);
+  for(const image of await page.locator('.adv-grid img').all()){await image.scrollIntoViewIfNeeded();await expect.poll(()=>image.evaluate(img=>img.complete&&img.naturalWidth>0)).toBe(true);}
+  await page.locator('[data-id="1-0"]').click();
   await expect(page).toHaveURL(/adventure-encounter\.html$/);await expect(page.locator('.selection-grid')).toBeVisible();
   await page.getByRole('button',{name:'选择 炭铃',exact:true}).click();await page.getByRole('button',{name:'封存出战卡'}).click();
   await expect(page.getByRole('button',{name:'开始猜拳'})).toBeVisible();
   await expect(page.locator('.battle-state').first()).toContainText('20 / 75');
+  await loadedImages(page,'.adventure-queue img,.board img');
   await page.getByRole('button',{name:'暂停并返回路线'}).click();
   await expect(page).toHaveURL(/adventure\.html$/);let after=await saved(page);
   expect(after.adventure.status).toBe('encounter');expect(after.adventure.completed).toEqual([]);expect(after.match).toBeNull();expect(after.players).toEqual(s.players);
@@ -240,7 +246,7 @@ test('精英拼点复用原隐藏卡与结果倒计时，满状态比较强化�
 
 for(const mode of ['battle','point'])test(`随机事件的${mode==='battle'?'战斗':'拼点'}也打开对应原模式场景`,async({page})=>{
   const s=runSession();s.adventure.map[0][0].type='event';s.adventure.map[0][0].event=mode;
-  await openAdventure(page,s);await page.locator('[data-id="1-0"]').click();await page.getByRole('button',{name:'深入调查'}).click();
+  await openAdventure(page,s);await page.locator('[data-id="1-0"]').click();
   await expect(page).toHaveURL(/adventure-encounter\.html$/);await expect(page.locator('.selection-grid')).toBeVisible();
   const after=await saved(page);expect(after.adventure.match.mode).toBe(mode);expect(after.adventure.match.difficulty).toBe('hard');expect(after.match).toBeNull();expect(after.players).toEqual(s.players);
   await noOverflow(page);

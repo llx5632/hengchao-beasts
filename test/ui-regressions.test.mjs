@@ -63,7 +63,7 @@ test('公开阵容和记录可同时保持展开，关闭其中一个不恢复�
   h.toggle('.log',false);assert(h.delays.includes(650));
 });
 
-test('投降清除临时反馈但保留血量、历史与失卡；旧投降存档也不显示旧攻击，正常击败保留反馈',()=>{
+test('投降清除临时反馈但保留血量、历史与失卡，正常击败保留反馈',()=>{
   const attacked=dispatch(battleAction(),{type:'attack',player:0,skill:0});
   for(const source of [attacked,dispatch(attacked,{type:'advance'})]){
     const ended=dispatch(source,{type:'surrender',player:0}),h=page(ended);
@@ -71,8 +71,6 @@ test('投降清除临时反馈但保留血量、历史与失卡；旧投降存�
     assert.equal(ended.battle.last,null);assert.deepEqual(ended.rps,[null,null]);assert.equal(ended.battle.actor,null);
     assert.equal(ended.winner,1);assert.equal(ended.transfers.length,1);assert(ended.history.some(t=>t.includes('造成 35 伤害')));
     assert.doesNotMatch(h.run('finalView(store.match)'),/action-feedback|state-delta|rps-inline|rps-reveal/);
-    const legacy=structuredClone(ended);legacy.battle.last=attacked.battle.last;legacy.battle.actor=0;legacy.rps=['rock','scissors'];
-    assert.doesNotMatch(page(legacy).run('finalView(store.match)'),/action-feedback|state-delta|rps-inline|rps-reveal/);
   }
   const action=battleAction();action.battle.hp[1]=10;
   const killed=dispatch(action,{type:'attack',player:0,skill:0}),h=page(killed);

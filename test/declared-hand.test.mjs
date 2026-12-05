@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,METRICS} from '../dist/data.js';
 import {createMatch,dispatch,aiAction} from '../dist/engine.js';
 import {previewSkill,combatStatuses} from '../dist/combat.js';
-import {freshSession,upgradeSession} from '../dist/session.js';
+import {freshSession} from '../dist/session.js';
 
 const id='mingzhiyuan';
 const send=(m,type,fields={})=>dispatch(m,{type,...fields});
@@ -80,7 +80,7 @@ test('直接终结和行动末死亡都不留下宣告，原终局规则照常',
   m.battle.hp=[10,130];result=attack(m,1,'rock');assert.equal(result.winner,1);
   assert.deepEqual(result.battle.declaredHand,[null,null]);
 });
-test('AI能合法宣告并兑现，旧存档双方补发一次且保留对局',()=>{
+test('AI能合法宣告并兑现',()=>{
   for(const difficulty of ['easy','hard']){
     const m=send(throwHands(declared(),'rock','scissors'),'advance');m.difficulty=difficulty;
     m.battle.hp[1]=100;
@@ -90,10 +90,5 @@ test('AI能合法宣告并兑现，旧存档双方补发一次且保留对局',(
     if(action.skill===1)assert(['rock','paper','scissors'].includes(action.declaredHand));
     assert.doesNotThrow(()=>dispatch(m,action));
   }
-  const session=freshSession();delete session.crestKiteGranted;
-  session.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));
-  session.match=ready();const battle=structuredClone(session.match.battle);
-  assert(upgradeSession(session));assert.deepEqual(session.match.battle,battle);
-  assert(session.players.every(p=>p.cards.filter(c=>c.cardId===id).length===1));
-  assert(!upgradeSession(session));
+
 });

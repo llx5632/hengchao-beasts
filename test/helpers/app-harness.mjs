@@ -8,6 +8,8 @@ import * as catalogView from '../../dist/catalog-view.js';
 import * as adventureSceneModule from '../../dist/adventure-scene.js';
 import * as adventureRules from '../../dist/adventure-rules.js';
 import {NODE_LABELS} from '../../dist/adventure.js';
+import * as adventureBattle from '../../dist/adventure-battle.js';
+import * as adventureUI from '../../dist/adventure-ui.js';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import * as data from '../../dist/data.js';
@@ -53,7 +55,7 @@ export function appHarness(saved=null,{adventureScene=false}={}) {
     if(selector==='.flow-controls [role="status"]')return html.includes('class="flow-controls"')?status:null;
     return nodes.get(selector)??null;
   },querySelectorAll(){return [];},addEventListener(name,handler){listeners[name]=handler;}};
-  const context=vm.createContext({...data,...engine,...session,...ai,...flow,...selection,...combat,...roster,...tutorial,...tutorialUI,...easterEgg,...storageModule,...ui,...cardView,...catalogView,...supply,...supplyView,...supplyPresentation,...adventureSceneModule,...adventureRules,NODE_LABELS,
+  const context=vm.createContext({...data,...engine,...session,...ai,...flow,...selection,...combat,...roster,...tutorial,...tutorialUI,...easterEgg,...storageModule,...ui,...cardView,...catalogView,...supply,...supplyView,...supplyPresentation,...adventureSceneModule,...adventureRules,...adventureBattle,...adventureUI,NODE_LABELS,
     Date:class extends Date{static now(){return clock;}},
     structuredClone,crypto,console,document,createMusicPlayer,createFeedbackPlayer,matchFeedback,pointResultDelay,POINT_RESULT_PULSE_MS,
     localStorage:{getItem:key=>storage.get(key)??null,setItem(key,value){if(blocked)throw new Error('QuotaExceededError');storage.set(key,value);}},

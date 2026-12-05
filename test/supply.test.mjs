@@ -100,7 +100,7 @@ test('活动对局和未封存选卡期间均不更改收藏快照',()=>{
   for(const action of [()=>drawSupply(s),()=>exchangeCard(s,CARDS[0].id),()=>recycleCards(s,[s.players[0].cards[0].id]),()=>toggleSupplyLock(s,s.players[0].cards[0].id)])assert.throws(action,/完成当前对局/);
   assert.deepEqual(s,before);
 });
-test('旧存档缺少补给字段时补默认，不改变收藏、对局、教程或音量',()=>{
+test('补给字段缺省时使用默认值，当前对局与其他数据不变',()=>{
   const s=original();delete s.supply;s.match=createLocalMatch('battle',s.players);s.musicVolume=13;
   const next=loadSession({getItem:()=>JSON.stringify(s)}).store;
   assert.equal(next.supply.shards,0);assert.equal(next.supply.streak,0);

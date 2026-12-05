@@ -161,7 +161,7 @@ export function resolveCombatAction(battle,player,action){
       }
     }
     feedback.push(...statusFeedback(battle,state,{effects,finished,refresh,target:other,conditions}));
-    if(finished){effects.burnSkipped=startBurn.some(Boolean)&&!effects.burnDamage.some(Boolean);clearCombatStatuses(state);}
+    if(finished){effects.burnSkipped=startBurn.some(Boolean)&&!effects.burnDamage.some(Boolean);if(!state.adventure?.continuous)clearCombatStatuses(state);}
     else for(const p of [0,1])if(CARD[state.cards[p]].id==='jinzong'){
       if(battle.hp[p]>60&&state.hp[p]<=60)events.push(`${label(p)}剩余HP降至${state.hp[p]}，绝境效果生效`);
       if(battle.hp[p]<=60&&state.hp[p]>60)events.push(`${label(p)}回血高于60，绝境效果解除`);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,METRICS,skillText} from '../dist/data.js';
 import {resolveCombatAction as act,previewSkill,combatStatuses} from '../dist/combat.js';
 import {createMatch,dispatch,aiAction} from '../dist/engine.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 const id='caiyeqiaojia';
 const battle=(shield=0,other=id)=>({cards:[id,other],hp:[180,CARD[other].hp],remaining:[3,CARD[other].retreat],shield:[shield,0]});
@@ -33,5 +33,4 @@ test('叶盾不抵挡烙印或旧伤，先授盾后统一行动末仍保留盾',
 test('未成功撤退保留盾，撤退成功不额外伤害，叠鳞獾仍为15盾',()=>{const b=battle(35);let r=act(b,0,{type:'retreat'});assert.equal(r.state.shield[0],35);assert.equal(r.state.remaining[0],2);r.state.remaining[0]=1;r=act(r.state,0,{type:'retreat'});assert(r.finished);assert.equal(r.state.shield[0],0);const old=battle();old.cards[0]='dielin';old.hp[0]=115;assert.equal(hit(old,0).state.shield[0],15);});
 test('草胜岩、火胜草与普通盾的状态说明准确',()=>{assert.equal(match('panjia').winner,0);assert.equal(match('tanling').winner,1);assert.match(combatStatuses(battle(35),0).find(s=>s.id==='leaf-shield').detail,/35/);});
 for(const difficulty of ['easy','hard'])test(`${difficulty} AI识别完整盾130致胜，无盾时仅60`,()=>{const m=match();m.difficulty=difficulty;m.battle.hp[1]=100;m.battle.shield=[35,0];assert.equal(aiAction(m,0,()=>.5).skill,1);assert.equal(m.battle.shield[0],35);m.battle.shield=[0,0];m.battle.hp[1]=50;assert.equal(aiAction(m,0,()=>.5).skill,1);});
-test('旧存档一次补发，不清活动对局，失去不再发',()=>{const s=freshSession();delete s.leafStagGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));s.match=match('woxu');const before=structuredClone(s.match.battle);assert(upgradeSession(s));assert.deepEqual(s.match.battle,before);assert(s.players.every(p=>p.cards.filter(c=>c.cardId===id).length===1));s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));assert(!upgradeSession(s));});
 test('真实UI先付盾35→0，刷新不重复转攻，预览与实际HP一致',()=>{const s=freshSession();s.tutorial={version:1,status:'completed'};s.autoAdvance=false;s.match=match();s.match.battle.shield=[35,0];const h=appHarness(s);assert.match(h.app.innerHTML,/先消耗普通护盾 35 → 0/);h.click('attack',{skill:'1'});const saved=JSON.parse(h.storage.get(SAVE_KEY));assert.deepEqual(saved.match.battle.hp,[180,50]);assert.equal(saved.match.battle.shield[0],0);assert.equal(appHarness(saved).run('store.match.battle.shield[0]'),0);});

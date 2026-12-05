@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,METRICS,skillText} from '../dist/data.js';
 import {resolveCombatAction as act,previewSkill,combatStatuses,combatStatusKey,applyRpsLoss} from '../dist/combat.js';
 import {createMatch,dispatch,aiAction} from '../dist/engine.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 const id='chihoubaolong';
 const battle=(a=id,b='panjia')=>({cards:[a,b],hp:[CARD[a].hp,CARD[b].hp],remaining:[CARD[a].retreat,CARD[b].retreat]});
@@ -30,6 +30,5 @@ test('骰点选择阶段不耗次，最终保留/重掷才结一次增幅及计�
 for(const type of ['retreat','surrender'])test(`战斗结束清除状态：${type}`,()=>{let m=match();m.battle=cool(m.battle);m.battle.remaining[0]=1;m=dispatch(m,{type,player:0});assert.equal(m.status,'finished');assert.deepEqual(m.battle.cooling,[0,0]);assert.deepEqual(m.battle.coolingSource,[null,null]);});
 test('属性直胜先于过载，水克火与火克草规则不变',()=>{assert.equal(match(id,'taituan').winner,0);assert.equal(match(id,'woxu').winner,1);});
 for(const difficulty of ['easy','hard'])test(`${difficulty} AI识别130斩杀、散热中优先80且同用结算`,()=>{let m=match();m.difficulty=difficulty;m.battle.hp[1]=120;assert.equal(aiAction(m,0,()=>.5).skill,1);m=match(id,id);m.difficulty=difficulty;m.battle=cool(m.battle);assert.equal(aiAction(m,0,()=>.5).skill,0);});
-test('状态缓存包含次数、倍率与来源，旧存档缺字段默认无散热',()=>{const b=battle();assert.notEqual(combatStatusKey(b),combatStatusKey(cool(b)));const s=cool(b);s.coolingSource[0]='huangjitun';assert.notEqual(combatStatusKey(s),combatStatusKey(cool(b)));assert.equal(previewSkill(b,0,1).breakdown.raw,130);assert(combatStatuses(cool(b),0).some(s=>s.id==='cooling'&&s.detail.includes('0直接扣血也计次')));});
-test('老存档补发赤喉暴龙一次，保留对局和原卡；输掉不补发',()=>{let s=freshSession();s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));delete s.redThroatTyrantGranted;s.match=match();const m=structuredClone(s.match);assert(upgradeSession(s));assert.equal(s.redThroatTyrantGranted,true);assert.deepEqual(s.match.battle,m.battle);assert(s.players.every(p=>p.cards.some(c=>c.cardId===id)));s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!==id));assert(!upgradeSession(s));assert(s.players.every(p=>!p.cards.some(c=>c.cardId===id)))});
+test('状态缓存包含次数、倍率与来源，未获得散热时正常强化',()=>{const b=battle();assert.notEqual(combatStatusKey(b),combatStatusKey(cool(b)));const s=cool(b);s.coolingSource[0]='huangjitun';assert.notEqual(combatStatusKey(s),combatStatusKey(cool(b)));assert.equal(previewSkill(b,0,1).breakdown.raw,130);assert(combatStatuses(cool(b),0).some(s=>s.id==='cooling'&&s.detail.includes('0直接扣血也计次')));});
 test('真实UI显示130与散热代价，保存刷新保留次数，60不刷新预览正确',()=>{const s=freshSession();s.tutorial={version:1,status:'completed'};s.autoAdvance=false;s.match=match();const h=appHarness(s);assert.match(h.app.innerHTML,/伤害＋70至130/);h.click('attack',{skill:'1'});const stored=JSON.parse(h.storage.get(SAVE_KEY));assert.equal(stored.match.battle.cooling[0],2);stored.match.phase='battle-action';stored.match.battle.actor=0;const resumed=appHarness(stored);assert.match(resumed.app.innerHTML,/仅基础60，不强化、不刷新/);assert.match(resumed.app.innerHTML,/余2次对方进攻/);});

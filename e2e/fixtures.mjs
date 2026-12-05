@@ -7,7 +7,7 @@ const version=entry.match(/<base href="\.\/(v[a-z0-9]+)\/">/)?.[1];
 if(!version)throw new Error('请先生成并检查deploy部署包');
 const deployed=new URL(`../deploy/${version}/`,import.meta.url);
 export const {freshSession,SAVE_KEY,createLocalMatch}=await import(new URL('session.js',deployed));
-export const {dispatch}=await import(new URL('engine.js',deployed));
+export const {dispatch,aiAction}=await import(new URL('engine.js',deployed));
 export const {CARDS,CARD}=await import(new URL('data.js',deployed));
 export const adventure=await import(new URL('adventure.js',deployed));
 

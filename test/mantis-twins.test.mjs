@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,CARDS,TWIN_PARTNERS,METRICS,skillText} from '../dist/data.js';
 import {resolveCombatAction as act,previewSkill,combatStatuses,combatStatusKey,battleActions,skillAvailable} from '../dist/combat.js';
 import {createMatch,dispatch,aiAction,expectedPlayers} from '../dist/engine.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 const names=['yangfengtang','fufengtang'];
 const instance=(id,cardId)=>({id,cardId});
@@ -90,9 +90,6 @@ test('拼点四项正常重比，身高扬锋胜、体重伏锋胜，不转换',
 test('状态详情15伤害及正式技能名准确，预览与真实结算一致且不修改状态',()=>{
   const b=battle();b.hp[1]=75;const before=structuredClone(b),s=combatStatuses(b,0);assert.match(s.find(v=>v.id==='twin').detail,/错锋相替先造成15/);assert.match(s.find(v=>v.id==='twin-blood').label,/伏锋优势/);
   const pv=previewSkill(b,0,1),r=hit(b,0,1);assert.deepEqual(b,before);assert.equal(pv.targetHp,r.state.hp[1]);assert.equal(pv.transformed.to,names[1]);const restored=JSON.parse(JSON.stringify(r.state));assert.equal(combatStatusKey(restored),combatStatusKey(r.state));assert.equal(previewSkill(restored,0,0).damage,60);
-});
-test('旧存档补发两张一次，保留在途绑定；失去后不重发',()=>{
-  const s=freshSession({laboratory:true});delete s.mantisTwinsGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>!names.includes(c.cardId)));s.match=match();const before=structuredClone(s.match.battle);assert(upgradeSession(s));assert.deepEqual(s.match.battle,before);for(const p of s.players)assert.equal(p.cards.length,CARDS.length);s.players[0].cards=s.players[0].cards.filter(c=>c.cardId!==names[1]);assert(!upgradeSession(JSON.parse(JSON.stringify(s))));
 });
 test('真实UI显示血线与转换后的条件、缺伙伴禁用，刷新形态不重置',()=>{
   const s=freshSession({laboratory:true});s.tutorial={version:1,status:'completed'};s.autoAdvance=false;s.match=match();s.match.battle.hp[1]=75;const h=appHarness(s);assert.match(h.app.innerHTML,/伏锋优势/);assert.match(h.app.innerHTML,/错锋相替基础15/);h.click('attack',{skill:'1'});assert.equal(h.run('store.match.battle.cards[0]'),names[1]);const loaded=appHarness(JSON.parse(h.storage.get(SAVE_KEY)));assert.equal(loaded.run('store.match.battle.instances[0].id'),'partner');s.match=match(names[0],'panjia',false);assert.match(appHarness(s).app.innerHTML,/错锋相替不可用/);

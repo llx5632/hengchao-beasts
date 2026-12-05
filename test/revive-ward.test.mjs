@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD,METRICS,skillText} from '../dist/data.js';
 import {resolveCombatAction as act,previewSkill,skillAvailable,battleActions,combatStatuses,combatStatusKey,applyRpsLoss} from '../dist/combat.js';
 import {createMatch,dispatch,aiAction,expectedPlayers} from '../dist/engine.js';
-import {freshSession,upgradeSession,SAVE_KEY} from '../dist/session.js';
+import {freshSession,SAVE_KEY} from '../dist/session.js';
 import {appHarness} from './helpers/app-harness.mjs';
 const battle=(other='panjia')=>({cards:['cangquanyuan',other],hp:[59,CARD[other].hp],remaining:[3,CARD[other].retreat]});
 const hit=(b,p=0,skill=1)=>act(b,p,{type:'attack',skill});
@@ -82,9 +82,6 @@ test('预览真实一致且不误报致胜或跳过效果，输入不变',()=>{
 });
 test('状态及缓存区分施放条件、待触发和已用',()=>{
   const b=battle();b.hp[0]=60;assert.match(combatStatuses(b,0)[0].label,/未到/);b.hp[0]=59;assert.match(combatStatuses(b,0)[0].label,/可施放/);const a=arm(b);assert.match(combatStatuses(a,0)[0].label,/待触发/);assert.notEqual(combatStatusKey(a),combatStatusKey(b));a.reviveWard[0]=false;assert.match(combatStatuses(a,0)[0].label,/已用/);
-});
-test('旧存档仅补发一次，不清除对局或已有伏印',()=>{
-  const s=freshSession();delete s.springSalamanderGranted;s.players.forEach(p=>p.cards=p.cards.filter(c=>c.cardId!=='cangquanyuan'));s.match=match();s.match.battle=arm({...s.match.battle,hp:[20,160]});const before=structuredClone(s.match.battle);assert(upgradeSession(s));assert.deepEqual(s.match.battle,before);for(const p of s.players)assert.equal(p.cards.filter(c=>c.cardId==='cangquanyuan').length,1);s.players[0].cards=s.players[0].cards.filter(c=>c.cardId!=='cangquanyuan');assert(!upgradeSession(JSON.parse(JSON.stringify(s))));
 });
 test('真实UI禁用条件、展示回生预览、刷新保留已用资格',()=>{
   const s=freshSession();s.tutorial={version:1,status:'completed'};s.autoAdvance=false;s.match=match();const h=appHarness(s);assert.match(h.app.innerHTML,/当前HP须严格低于半血/);h.run('store.match.battle.hp[0]=15;store.match.battle.burn=[1,0];render()');assert.match(h.app.innerHTML,/回生伏印触发/);h.click('attack',{skill:'1'});assert.equal(h.run('store.match.battle.hp[0]'),60);assert.equal(h.run('store.match.transfers.length'),0);const restored=appHarness(JSON.parse(h.storage.get(SAVE_KEY)));assert(restored.run('store.match.battle.reviveUsed[0]'));assert.equal(restored.run('store.match.battle.hp[0]'),60);restored.run("store.match.phase='battle-action';store.match.battle.actor=0;render()");assert.match(restored.app.innerHTML,/本场回生伏印已施放/);

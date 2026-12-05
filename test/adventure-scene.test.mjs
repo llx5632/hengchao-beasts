@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {freshSession,createLocalMatch,SAVE_KEY} from '../dist/session.js';
 import {createAdventure,enterAdventureNode,advanceAdventureMatch} from '../dist/adventure.js';
 import {dispatch,aiAction} from '../dist/engine.js';
+import {lastAdventureOpponent} from './helpers/adventure-fixture.mjs';
 import {appHarness} from './helpers/app-harness.mjs';
 
 function fixture({final=false}={}){
@@ -17,6 +18,7 @@ function fixture({final=false}={}){
 function ready(s){
   let r=s.adventure;
   for(const p of [0,1])r=advanceAdventureMatch(r,{type:'select',player:p,ids:[r.match.inventories[p][0].id]});
+  if(r.node.type==='final')r.match=lastAdventureOpponent(r.match,{dispatch,aiAction});
   r=advanceAdventureMatch(r,{type:'advance'});
   for(const p of [0,1])r=advanceAdventureMatch(r,{type:'rps',player:p,value:p===0?'rock':'scissors'});
   s.adventure=advanceAdventureMatch(r,{type:'advance'});return s;
@@ -50,7 +52,7 @@ test('正式场景通关结算保存失败后阻止重放，重试一次发包�
   assert.match(h.app.innerHTML,/结算节点并返回路线/);h.blockStorage();h.click('adventure-settle');
   assert.equal(saved(h).adventure.status,'encounter');assert.equal(saved(h).supply.packs,0);
   h.click('adventure-settle');h.blockStorage(false);h.click('retry-save');
-  const value=saved(h);assert.equal(value.adventure.status,'won');assert.equal(value.supply.packs,1);
+  const value=saved(h);assert.equal(value.adventure.status,'won');assert.equal(value.supply.packs,5);
   assert.deepEqual(value.players,s.players);assert.deepEqual(value.match,s.match);
   assert.equal(h.run('window.location.href'),'adventure.html');
 });
@@ -59,6 +61,6 @@ test('冒险节点禁止零HP战斗卡，AI代选同样排除，拼点仍可按�
   assert.throws(()=>dispatch(m,{type:'select',player:0,ids:[first]}),/恢复后/);
   assert.notEqual(aiAction(m,0,()=>.999).ids[0],first);
   const h=appHarness(s,{adventureScene:true});assert.match(h.app.innerHTML,/button disabled class="beast-card/);
-  const point=structuredClone(m);point.mode='point';
+  const point=structuredClone(m);point.mode='point';delete point.expedition;
   assert.equal(dispatch(point,{type:'select',player:0,ids:point.inventories[0].slice(0,5).map(c=>c.id)}).selections[0].length,5);
 });

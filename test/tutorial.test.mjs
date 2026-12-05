@@ -106,7 +106,7 @@ test('教学保存失败保留警告与内存进度，重试后可从实际步�
   h.blockStorage(false);h.click('retry-save');const saved=JSON.parse(h.storage.get(SAVE_KEY));
   assert.equal(saved.tutorial.status,'active');assert.equal(appHarness(saved).run('route'),'tutorial');
 });
-test('无教学数据的老存档可用，未知教学版本安全回到欢迎',()=>{
+test('无教学数据时可开始，未知教学版本直接取消',()=>{
   assert.equal(normalizeTutorial(null,false).status,'available');assert.equal(normalizeTutorial(null,true).status,'welcome');
   assert.equal(normalizeTutorial({version:999,status:'active'},true).status,'welcome');
   assert.equal(normalizeTutorial({version:1,status:'active',lesson:'battle',draft:[]}).status,'welcome');
