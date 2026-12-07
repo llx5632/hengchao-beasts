@@ -6,14 +6,14 @@ import {createAdventure,availableNodes,adventureHp,enterAdventureNode,takeAdvent
 import {renderRoutePanel,highlightRoute,MAP_ROW_HEIGHT} from './adventure-map-view.js';
 import {supplyPackCount} from './supply.js';
 import {adventureFeedbackCues,createAdventureFeedback,consumeAdventureFeedback} from './adventure-feedback.js';
+import {siteLinks} from './site-links.js';
 
 const app=document.querySelector('#app'),dialog=document.querySelector('#card-dialog'),confirm=document.querySelector('#confirm-dialog');
 let {store,sessionUpdated}=loadSession(()=>localStorage),draft=[],pending=null,error='',element='全部',query='',previewNode=null,lastPosition=null,mapExpanded=false;
 if(sessionUpdated&&!saveSession(()=>localStorage,store))error='进度更新尚未保存，请稍后重试。';
 const journeyFeedback=createAdventureFeedback(app,()=>store);
 let travelling=false;
-const homeURL=new URL('../',import.meta.url).href;
-const supplyURL=new URL('../#supply',import.meta.url).href;
+const links=siteLinks(document.baseURI),homeURL=links.home,supplyURL=links.supply;
 const run=()=>store.adventure;
 const button=(label,action,attrs='',classes='')=>btn(label,action,classes,attrs);
 const iconPaths={compass:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2 6-6 2 2-6 6-2Z"/>',cards:'<rect x="7" y="4" width="12" height="16" rx="2"/><path d="M5 17H3V2h12v1m-3 6 2 3-2 3-2-3 2-3Z"/>',battle:'<path d="m5 3 15 15m-1-15L4 18M3 15l6 6m6-6 6 6M5 3l1 5 3-3-4-2Zm14 0-1 5-3-3 4-2Z"/>',point:'<path d="m12 2 10 10-10 10L2 12 10-10Z"/><path d="M8 12h.01M12 8h.01M12 16h.01M16 12h.01" stroke-width="3"/>',elite:'<path d="m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1 3-6Z"/>',event:'<path d="M8 8a4 4 0 1 1 7 3c-2 1-3 2-3 4m0 4h.01"/><circle cx="12" cy="12" r="10"/>',rest:'<path d="M19 3c-1 8-1 12-7 14-3 1-6-1-6-4C5 7 12 7 19 3ZM4 21l9-10"/>',final:'<path d="M5 21V3m0 1c5-4 9 5 15 1v10c-6 4-10-5-15-1"/>',pack:'<path d="m3 7 9-4 9 4-9 4-9-4Zm0 0v11l9 4 9-4V7m-9 4v11m-5-17 10 4"/>',arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',check:'<path d="m5 12 4 4L19 6"/>',potion:'<path d="M9 3h6m-5 0v5L5 17a3 3 0 0 0 3 4h8a3 3 0 0 0 3-4l-5-9V3M7 15h10"/>',shield:'<path d="m12 2 8 4v6c0 5-5 8-8 10-3-2-8-5-8-10V6l8-4Z"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>'};
@@ -30,7 +30,7 @@ function commit(candidate,enterScene=false){
   store=candidate;pending=null;error='';
   const arrive=()=>{
     travelling=false;
-    if(enterScene){window.location.href='adventure-encounter.html';return;}
+    if(enterScene){window.location.href=links.encounter;return;}
     render();
     journeyFeedback.show(effects.filter(c=>!['route','event'].includes(c.kind)));
   };
@@ -45,10 +45,10 @@ function zoom(id){
   dialog.innerHTML=`<h2 id="card-title">${c.name} · 完整卡面</h2>${button('关闭卡面','close-card')}<img src="/art/${encodeURIComponent(c.art)}" alt="${c.name}完整卡面">${cardInfo(c)}`;dialog.showModal();
 }
 function atlas(){return `<svg class="adv-atlas" viewBox="0 0 600 390" fill="none" aria-hidden="true"><defs><radialGradient id="atlas-sea"><stop stop-color="#437a6b" stop-opacity=".6"/><stop offset="1" stop-color="#153a35" stop-opacity="0"/></radialGradient></defs><ellipse cx="310" cy="210" rx="290" ry="190" fill="url(#atlas-sea)"/><g stroke="#80a493" stroke-opacity=".2"><ellipse cx="329" cy="205" rx="238" ry="151" transform="rotate(-14 329 205)"/><ellipse cx="329" cy="205" rx="205" ry="121" transform="rotate(-14 329 205)"/><path d="M20 279c70-44 120 17 196-24s142-3 202-65 122-31 177-49M8 303c87-38 132 12 217-18s150-9 214-65 112-20 156-40M45 98c95-22 105 41 184 9s138-26 204-2 107 7 154-4"/></g><g fill="#416756" stroke="#a69d6f" stroke-width="1.2"><path d="m120 266 22-24 33 7 13 21-17 24-31-4-20-24Z"/><path d="m238 173 12-31 28-17 29 10 12 34-12 30-36 10-33-14v-22Z"/><path d="m376 103 22-26 31 6 16 30-8 20-31 8-30-16v-22Z"/><path d="m451 252 16-27 31-3 29 16 1 29-26 19-33-10-18-24Z"/></g><g stroke="#c1bc88" stroke-opacity=".4"><path d="m133 268 15-12 19 4 6 14-15 8-16-5-9-9Zm117-91 11-26 19-9 17 10 8 20-12 17-20 7-23-8v-11Zm138-67 16-18 19 4 10 18-8 12-21 3-16-19Zm76 142 12-15 19-3 18 13-4 17-18 8-20-9-7-11Z"/></g><path class="adv-atlas-route" d="M154 267c66 3 61-98 123-96s62-65 130-60 19 144 83 142" stroke="#e0bf7a" stroke-width="2" stroke-dasharray="5 8"/><g fill="#173c35" stroke="#edd59a" stroke-width="2"><circle cx="154" cy="267" r="7"/><circle cx="277" cy="171" r="7"/><circle cx="407" cy="111" r="9"/><circle cx="490" cy="253" r="7"/></g><g transform="translate(500 65)" stroke="#d7b677"><circle r="27" stroke-opacity=".4"/><path d="M0-34V34M-34 0h68" stroke-opacity=".3"/><path d="m0-21 6 21-6 21-6-21 6-21Z" fill="#c6aa70"/><path d="m-19 0 19-5 19 5-19 5-19-5Z" fill="#20483f"/></g><text x="500" y="23" fill="#bfae7c" text-anchor="middle" font-size="10" letter-spacing="3">N</text><text x="58" y="360" fill="#8cac9b" font-size="10" letter-spacing="4">THE TIDEBORNE ARCHIPELAGO</text></svg>`;}
-function header(){return `<header class="topbar"><a class="brand" href="${homeURL}"><span class="crest" aria-hidden="true">✦</span><span><strong>衡潮群岛</strong><small>THE TIDEBORNE ARCHIPELAGO</small></span></a><nav class="nav" aria-label="主导航"><a href="${homeURL}">对局大厅</a><a href="adventure.html" class="active" aria-current="page">冒险模式</a></nav></header>`;}
+function header(){return `<header class="topbar"><a class="brand" href="${homeURL}"><span class="crest" aria-hidden="true">✦</span><span><strong>衡潮群岛</strong><small>THE TIDEBORNE ARCHIPELAGO</small></span></a><nav class="nav" aria-label="主导航"><a href="${homeURL}">对局大厅</a><a href="${links.adventure}" class="active" aria-current="page">冒险模式</a><a href="${links.codex}">异兽图鉴</a><a href="${links.collection}">我的收藏</a>${['won','lost'].includes(run()?.status)?`<a href="${links.supply}">谱印补给</a>`:''}<a href="${links.adventure}#adventure-rules" data-action="open-rules">规则</a></nav></header>`;}
 function hero(r){
   const active=r&&!['won','lost'].includes(r.status),state=!r?'整装待发':r.status==='won'?'远征告捷':r.status==='lost'?'航程留记':'远征进行中';
-  return `<section class="adv-hero ${active?'is-underway':''}" aria-labelledby="adventure-title"><div class="adv-hero-inner"><div class="adv-hero-copy"><div class="adv-kicker"><span></span> ISLAND EXPEDITION · 群岛远征</div><div class="adv-hero-title"><h1 id="adventure-title">群岛冒险</h1><span class="adv-state">${state}</span></div><p class="adv-hero-lead">带上你的谱印，去潮雾深处。</p><div class="adv-hero-actions"><a class="btn adv-primary" href="#${r?'adventure-journey':'adventure-preparation'}">${icon('compass')}${!r?'组建冒险小队':r.status==='map'?'查看当前路线':r.status==='won'?'查看远征收获':'查看冒险进度'}${icon('arrow')}</a><a class="adv-text-link" href="#adventure-rules">了解冒险规则 ${icon('arrow')}</a></div></div><div class="adv-hero-art">${atlas()}<div class="adv-atlas-caption"><span>远航手记 / 01</span><strong>循潮而行 · 与异兽同行</strong></div></div><div class="adv-hero-seal">${icon('compass')}<span>十二层航途<br><b>一支小队的远征</b></span></div></div></section>`;
+  return `<section class="adv-hero ${active?'is-underway':''}" aria-labelledby="adventure-title"><div class="adv-hero-inner"><div class="adv-hero-copy"><div class="adv-kicker"><span></span> ISLAND EXPEDITION · 群岛远征</div><div class="adv-hero-title"><h1 id="adventure-title">群岛冒险</h1><span class="adv-state">${state}</span></div><p class="adv-hero-lead">带上你的谱印，去潮雾深处。</p><div class="adv-hero-actions"><a class="btn adv-primary" href="${links.adventure}#${r?'adventure-journey':'adventure-preparation'}">${icon('compass')}${!r?'组建冒险小队':r.status==='map'?'查看当前路线':r.status==='won'?'查看远征收获':'查看冒险进度'}${icon('arrow')}</a><a class="adv-text-link" href="${links.adventure}#adventure-rules">了解冒险规则 ${icon('arrow')}</a></div></div><div class="adv-hero-art">${atlas()}<div class="adv-atlas-caption"><span>远航手记 / 01</span><strong>循潮而行 · 与异兽同行</strong></div></div><div class="adv-hero-seal">${icon('compass')}<span>十二层航途<br><b>一支小队的远征</b></span></div></div></section>`;
 }
 function packBar(){const r=run();if(!r)return '';if(!['won','lost'].includes(r.status))return `<div class="adv-pack-bar">${button('放弃本次冒险','abandon','','ghost small')}</div>`;return `<div class="adv-pack-bar"><div class="adv-pack-label">${icon('pack')}<span>补给包余额 <b data-pack-balance>${supplyPackCount(store)}</b> 个</span></div><div class="adv-pack-actions"><a class="btn adv-pack-open" href="${supplyURL}">前往谱印补给</a>${run()&&!['won','lost'].includes(run().status)?button('放弃本次冒险','abandon','','ghost small'):''}</div></div>`;}
 function cardGrid(cards,selected=[],limit=0,mode='team'){
@@ -104,7 +104,7 @@ function bonusView(r){return (r?.bonusRewards??[]).filter(b=>b.status==='pending
 function content(){
   const r=run();if(!r)return preparation();
   if(r.status==='map')return mapView(r);
-  if(r.status==='encounter')return `${journeyStatus(r)}<section class="adv-story-card adv-resume"><div class="adv-story-symbol">${icon(typeIcon(r.node.type))}</div><span class="adv-section-label">第${r.node.floor}层 · ${NODE_LABELS[r.node.type]}</span><h2>${r.match.status==='finished'?'挑战已结束':'继续挑战'}</h2><a class="btn adv-primary" href="adventure-encounter.html">${icon('compass')}继续节点挑战${icon('arrow')}</a></section>`;
+  if(r.status==='encounter')return `${journeyStatus(r)}<section class="adv-story-card adv-resume"><div class="adv-story-symbol">${icon(typeIcon(r.node.type))}</div><span class="adv-section-label">第${r.node.floor}层 · ${NODE_LABELS[r.node.type]}</span><h2>${r.match.status==='finished'?'挑战已结束':'继续挑战'}</h2><a class="btn adv-primary" href="${links.encounter}">${icon('compass')}继续节点挑战${icon('arrow')}</a></section>`;
 
   if(r.status==='reward')return rewardsView(r);
   if(r.status==='loot')return lootView(r);
@@ -130,6 +130,7 @@ document.addEventListener('click',event=>{
     if(a==='retry'){if(pending)commit(pending.candidate,pending.enterScene);return;}
     if(pending)return;
     if(a==='close-card'){dialog.close();return;}if(a==='zoom'){zoom(control.dataset.card);return;}
+    if(a==='open-rules'){document.querySelector('#adventure-rules').open=true;return;}
     if(a==='cancel-confirm'){confirm.close();return;}
     if(a==='abandon'){ask();return;}
     if(a==='confirm'){confirm.close();update(abandonAdventure(r));return;}

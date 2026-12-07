@@ -276,6 +276,7 @@
 .skill-state-preview{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;font-size:11px;line-height:1.6}.skill-state-preview>span{background:#e9e1ce;border:1px solid #d3c4a5;padding:3px 6px;border-radius:4px}
 
 .nav a{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}.topbar a.brand{text-decoration:none}
+.topbar .nav [aria-current="page"]{background:#1b3932;color:#e1c27b}
 @media(max-width:760px){.topbar .nav :is(button,a){padding:10px 6px}}
 
 .supply-wallets{display:flex;gap:18px;flex-wrap:wrap}@media(max-width:760px){.supply-page>.section-heading{flex-wrap:wrap}.supply-wallets{width:100%;gap:12px;justify-content:space-between}.supply-wallets .supply-wallet{flex:1;min-width:0;text-align:left}}

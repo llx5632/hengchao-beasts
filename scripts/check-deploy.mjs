@@ -6,6 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {CARDS} from '../dist/data.js';
 import {MUSIC_FILES} from '../dist/music.js';
 import {EFFECT_FILES} from '../dist/feedback.js';
+import {ENTRY_PAGES,entryHTML} from './deploy-entries.mjs';
 
 export async function checkDeploy(root=new URL('../deploy/',import.meta.url),expectedCards=CARDS){
   const entry=await readFile(new URL('index.html',root),'utf8'),version=entry.match(/<base href="\.\/(v[a-z0-9]+)\/">/)?.[1];
@@ -29,7 +30,12 @@ export async function checkDeploy(root=new URL('../deploy/',import.meta.url),exp
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   const result=await checkDeploy();
-  for(const file of ['match-rules.js','adventure.html','adventure.css','adventure.js','adventure-rules.js','adventure-battle.js','adventure-ui.js','adventure-map.js','adventure-map-view.js','adventure-app.js','adventure-scene.js','adventure-feedback.js','adventure-encounter.html']){
+  for(const page of ENTRY_PAGES){
+    const source=await readFile(new URL(`../dist/${page}`,import.meta.url),'utf8');
+    const deployed=await readFile(new URL(`../deploy/${page}`,import.meta.url),'utf8');
+    assert.equal(deployed,entryHTML(source,result.version),`固定入口 ${page} 缺失或未指向当前版本`);
+  }
+  for(const file of ['match-rules.js','site-links.js','adventure.css','adventure.js','adventure-rules.js','adventure-battle.js','adventure-ui.js','adventure-map.js','adventure-map-view.js','adventure-app.js','adventure-scene.js','adventure-feedback.js']){
     const source=(await readFile(new URL(`../dist/${file}`,import.meta.url),'utf8')).replace(/\/art\/\$\{encodeURIComponent\(([^)]+)\)\}/g,'${$1}');
     const deployed=await readFile(new URL(`../deploy/${result.version}/${file}`,import.meta.url),'utf8');
     assert.equal(deployed,source,`部署冒险资源 ${file} 缺失或与源码不一致`);

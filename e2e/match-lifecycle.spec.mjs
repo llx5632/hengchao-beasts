@@ -10,7 +10,7 @@ for(const mode of ['battle','point'])test(`旧${mode}对局取消后落盘，长
 test('旧冒险节点即使地图版本一致也取消，不发通关包，直接访问节点回到冒险准备页',async({page})=>{
   const s=session();s.supply.packs=2;s.adventure=adventure.createAdventure(s.players[0].cards,s.players[0].cards.slice(0,6).map(c=>c.id),102);s.adventure=adventure.enterAdventureNode(s.adventure,'1-0');delete s.adventure.match.rulesRevision;
   await openSession(page,s);let value=await saved(page);expect(value.adventure).toBeNull();expect(value.players).toEqual(s.players);expect(value.supply.packs).toBe(2);
-  await page.goto(await page.evaluate(()=>new URL('adventure-encounter.html',document.baseURI).href));await expect(page).toHaveURL(/adventure\.html$/);await expect(page.getByRole('heading',{name:'群岛冒险',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'开始冒险',exact:true})).toBeDisabled();await expect(page.locator('.adv-node')).toHaveCount(0);value=await saved(page);expect(value.adventure).toBeNull();expect(value.players).toEqual(s.players);expect(value.supply.packs).toBe(2);await noOverflow(page);
+  await page.goto(await page.evaluate(async()=>{const {siteLinks}=await import(new URL('site-links.js',document.baseURI));return siteLinks(document.baseURI).encounter;}));await expect(page).toHaveURL(/adventure\.html$/);await expect(page.getByRole('heading',{name:'群岛冒险',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'开始冒险',exact:true})).toBeDisabled();await expect(page.locator('.adv-node')).toHaveCount(0);value=await saved(page);expect(value.adventure).toBeNull();expect(value.players).toEqual(s.players);expect(value.supply.packs).toBe(2);await noOverflow(page);
 });
 
 test('旧教学对局被取消，已领抽卡奖励保留，重新进入生成当前规则教学',async({page})=>{

@@ -11,6 +11,7 @@ import {NODE_LABELS} from '../../dist/adventure.js';
 import * as adventureBattle from '../../dist/adventure-battle.js';
 import * as adventureUI from '../../dist/adventure-ui.js';
 import * as adventureFeedbackModule from '../../dist/adventure-feedback.js';
+import {siteLinks} from '../../dist/site-links.js';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import * as data from '../../dist/data.js';
@@ -58,7 +59,7 @@ export function appHarness(saved=null,{adventureScene=false}={}) {
   },querySelectorAll(){return [];},addEventListener(name,handler){listeners[name]=handler;}};
   const context=vm.createContext({...data,...engine,...session,...ai,...flow,...selection,...combat,...roster,...tutorial,...tutorialUI,...easterEgg,...storageModule,...ui,...cardView,...catalogView,...supply,...supplyView,...supplyPresentation,...adventureSceneModule,...adventureRules,...adventureBattle,...adventureUI,...adventureFeedbackModule,NODE_LABELS,
     Date:class extends Date{static now(){return clock;}},
-    structuredClone,crypto,console,document,createMusicPlayer,createFeedbackPlayer,matchFeedback,pointResultDelay,POINT_RESULT_PULSE_MS,
+    structuredClone,crypto,console,document,createMusicPlayer,createFeedbackPlayer,matchFeedback,pointResultDelay,POINT_RESULT_PULSE_MS,siteLinks,
     localStorage:{getItem:key=>storage.get(key)??null,setItem(key,value){if(blocked)throw new Error('QuotaExceededError');storage.set(key,value);}},
     setTimeout(callback,delay){const id=++sequence;timers.set(id,{callback,delay});return id;},clearTimeout(id){timers.delete(id);},
     window:{scrollTo(){},location:{href:'',replace(href){this.href=href;}}},matchMedia(){return {matches:false};}

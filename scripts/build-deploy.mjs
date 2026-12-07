@@ -1,5 +1,5 @@
 // 生成可静态托管的部署目录。
-// 结构：deploy/index.html + deploy/v<stamp>/（全部资源）。
+// 结构：deploy/{index,adventure,adventure-encounter}.html + deploy/v<stamp>/（资源）。
 // 用版本化子目录刷新资源缓存，入口通过相对 base 兼容 GitHub Pages 项目子路径。
 // 卡面压成 WebP（scripts/compress-art.py），全部相对路径 + ASCII 文件名。
 // 用法: node scripts/build-deploy.mjs
@@ -7,6 +7,7 @@ import { readFile, writeFile, mkdir, rm, copyFile, readdir } from 'node:fs/promi
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, join } from 'node:path';
 import './sync-catalog.mjs';
+import {ENTRY_PAGES,deploymentText,entryHTML} from './deploy-entries.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, '../dist');
@@ -42,11 +43,7 @@ await writeFile(join(body, 'card-art.js'), [
   ''
 ].join('\n'));
 
-const rel = text => text
-  .replace(/\/art\/\$\{encodeURIComponent\(([^)]+)\)\}/g, '${$1}')
-  .replace(/(href|src)="\/cards\.html"/g, '$1="cards.html"')
-  .replace(/(href|src)="\/style\.css"/g, '$1="style.css"')
-  .replace(/(href|src)="\/app\.js"/g, '$1="app.js"');
+const rel=deploymentText;
 
 const byPath = new Map(entries.map(({ id, path }) => [path, id]));
 const cardsHtml = rel(await readFile(join(dist, 'cards.html'), 'utf8'))
@@ -63,11 +60,11 @@ for (const name of await readdir(dist)) {
   }
 }
 await writeFile(join(body, 'cards.html'), cardsHtml);
-await rm(join(body, 'index.html'));
-
-const indexHtml = rel(await readFile(join(dist, 'index.html'), 'utf8'))
-  .replace('<head>', `<head>\n  <base href="./v${stamp}/">`);
-await writeFile(join(out, 'index.html'), indexHtml);
+for(const page of ENTRY_PAGES){
+  await writeFile(join(out,page),entryHTML(await readFile(join(dist,page),'utf8'),`v${stamp}`));
+  await rm(join(body,page));
+}
+const indexHtml=await readFile(join(out,'index.html'),'utf8');
 
 const flat = (await readFile(join(body, 'app.js'), 'utf8')) + cardsHtml + indexHtml;
 console.log(`部署目录已生成: ${out}`);

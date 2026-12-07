@@ -24,22 +24,25 @@ import { NODE_LABELS } from './adventure.js';
 import {teamBattleChoices} from './adventure-battle.js';
 import {adventureQueueView,teamClashSummary} from './adventure-ui.js';
 import {adventureFeedbackCues,relayFeedbackCues,createAdventureFeedback,rememberAdventureFeedback} from './adventure-feedback.js';
+import {siteLinks} from './site-links.js';
 
 const app=document.querySelector('#app');
+const links=siteLinks(document.baseURI);
 const fresh=freshSession;
 const music=createMusicPlayer();
 const feedback=createFeedbackPlayer(app);
 let {store,hadSavedSession,sessionUpdated}=loadSession(()=>localStorage);
 const journeyFeedback=createAdventureFeedback(app,()=>store);
 const adventureRequested=document.body?.dataset?.scene==='adventure';
-const supplyRequested=!adventureRequested&&window.location?.hash==='#supply';
+const requestedPage=!adventureRequested?{'#supply':'supply','#codex':'codex','#collection':'collection'}[window.location?.hash]:null;
 const adventureScene=adventureRequested&&store.adventure?.status==='encounter';
 const ordinaryMatch=store.match;
 let pendingAdventureExit=null;
+let pendingAdventureDestination=null;
 let leavingAdventure=false;
 if(adventureScene)store={...store,match:store.adventure.match};
 feedback.setVolume(store.effectsVolume);
-let route=supplyRequested?'supply':adventureScene||store.match&&!(store.selectionLobby&&canLeaveSelection(store.match)) ? 'match' : 'home', draft=selectionDraft(store.match), filter='全部', owner=0, timer=null, toastTimer=null, previewCardId=null, paused=false;
+let route=requestedPage??(adventureScene||store.match&&!(store.selectionLobby&&canLeaveSelection(store.match))?'match':'home'), draft=selectionDraft(store.match), filter='全部', owner=0, timer=null, toastTimer=null, previewCardId=null, paused=false;
 let selectionElement='全部',selectionSort='default',selectionAscending=false,selectedOnly=false,draftOverviewOpen=false;
 let presetsOpen=false,draftNotice=draft.length?'已恢复上次未封存的选卡。':'';
 let diceSaveBlocked=false;
@@ -52,20 +55,21 @@ let eggTimer=null,eggAdvanceAt=0;
 let supplyTab='draw',supplyTier='全部',supplySelected=[],supplyKeep=1,supplyBusy=false,supplyPending=null,supplyAnimate=false;
 let supplyConfirm=null,supplyBatch=false;
 let supplyPresentation=null;
-if(!adventureScene&&!supplyRequested&&store.tutorial.status==='active')route='tutorial';
+if(!adventureScene&&!requestedPage&&store.tutorial.status==='active')route='tutorial';
 const name=p => adventureScene?store.match.playerNames[p]:store.players[p].name;
 function save(){const saved=saveSession(()=>localStorage,adventureScene?adventureSceneSnapshot(store,ordinaryMatch):store);storageFailed=!saved;if(saved)diceSaveBlocked=false;else toast('存档未能写入浏览器，当前修改仅保留在本页，刷新可能丢失。');return saved;}
 function saveDraft(){store.match.selectionDraft=[...draft];if(!adventureScene)store.selectionDrafts[store.match.mode]=[...draft];return save();}
-function returnToAdventure(settle=false){
+function returnToAdventure(settle=false,destination=links.adventure){
   if(leavingAdventure)return;
+  destination=pendingAdventureDestination??destination;
   const candidate=pendingAdventureExit??(settle?settleAdventureScene(store,ordinaryMatch):adventureSceneSnapshot(store,ordinaryMatch));
   if(!saveSession(()=>localStorage,candidate)){
-    pendingAdventureExit=candidate;storageFailed=true;render();toast('节点结果尚未保存，请重试保存同一结果后返回路线。');return;
+    pendingAdventureExit=candidate;pendingAdventureDestination=destination;storageFailed=true;render();toast('节点结果尚未保存，请重试保存同一结果后离开。');return;
   }
   const cues=settle||pendingAdventureExit?adventureFeedbackCues(store,candidate):[];
-  pendingAdventureExit=null;leavingAdventure=true;
+  pendingAdventureExit=null;pendingAdventureDestination=null;leavingAdventure=true;
   if(cues.length)rememberAdventureFeedback(candidate,cues);
-  journeyFeedback.transition(cues,()=>{window.location.href='adventure.html';});
+  journeyFeedback.transition(cues,()=>{window.location.href=destination;});
 }
 function toast(text){const el=document.querySelector('#toast');el.textContent=text;el.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.display='none',4200);}
 function commitSupply(next,{reveal=false}={}){
@@ -196,8 +200,8 @@ function stateChange(last,field,player){if(!last?.before||!last.after)return '';
 function battleState(c,state,player,showChanges=false){const last=showChanges?state.last:null;return `<div class="battle-state"><p><span>${name(player)} · 剩余 HP</span><b>${state.hp[player]} / ${c.hp} ${stateChange(last,'hp',player)}</b></p><div class="hp-track"><div class="hp-fill" style="width:${state.hp[player]/c.hp*100}%"></div></div><p><span>本局剩余撤退</span><b>${state.remaining[player]} ${stateChange(last,'remaining',player)}</b></p>${store.match?.status==='active'?battleStatusView(state,player):''}</div>`;}
 function hiddenCard(){return '<div class="hidden-card"><span class="crest">✦</span><p>衡潮谱印</p><small>对方卡牌尚未公开</small></div>';}
 function header(){
-  if(adventureScene)return `<header class="topbar"><div class="brand"><span class="crest">✦</span><span><strong>衡潮群岛</strong><small>群岛冒险 · 第${store.adventure.node.floor}层</small></span></div><nav class="nav" aria-label="冒险节点导航"><button data-action="adventure-map">暂停并返回路线</button><button data-action="help">冒险节点规则</button></nav>${audioControls()}</header>`;
-  const active=store.match?.status==='active'&&!canLeaveSelection(store.match);return `<header class="topbar"><button class="brand" data-action="home"><span class="crest">✦</span><span><strong>衡潮群岛</strong><small>THE TIDEBORNE ARCHIPELAGO</small></span></button><nav class="nav" aria-label="主导航"><button data-action="home" class="${route==='home'||route==='match'?'active':''}">${active?'当前对局':'对局大厅'}</button><a href="adventure.html">冒险模式</a><button data-action="codex" class="${route==='codex'?'active':''}">异兽图鉴</button><button data-action="collection" class="${route==='collection'?'active':''}">我的收藏</button><button data-action="supply" class="${route==='supply'?'active':''}">谱印补给</button><button data-action="help">规则</button></nav>${audioControls()}</header>`;
+  if(adventureScene)return `<header class="topbar"><div class="brand"><span class="crest">✦</span><span><strong>衡潮群岛</strong><small>群岛冒险 · 第${store.adventure.node.floor}层</small></span></div><nav class="nav" aria-label="主导航"><button data-action="adventure-lobby">对局大厅</button><button data-action="adventure-map" class="active" aria-current="page">冒险模式</button><button data-action="adventure-codex">异兽图鉴</button><button data-action="adventure-collection">我的收藏</button><button data-action="help">冒险节点规则</button></nav>${audioControls()}</header>`;
+  const active=store.match?.status==='active'&&!canLeaveSelection(store.match);return `<header class="topbar"><button class="brand" data-action="home"><span class="crest">✦</span><span><strong>衡潮群岛</strong><small>THE TIDEBORNE ARCHIPELAGO</small></span></button><nav class="nav" aria-label="主导航"><button data-action="home" class="${route==='home'||route==='match'?'active':''}">${active?'当前对局':'对局大厅'}</button><a href="${links.adventure}">冒险模式</a><button data-action="codex" class="${route==='codex'?'active':''}">异兽图鉴</button><button data-action="collection" class="${route==='collection'?'active':''}">我的收藏</button><button data-action="supply" class="${route==='supply'?'active':''}">谱印补给</button><button data-action="help">规则</button></nav>${audioControls()}</header>`;
 }
 function audioControls(){
   return `<div class="audio-controls">
@@ -441,7 +445,7 @@ function matchView(){
   const publicMatch=pointPresentation?.match===m?pointPresentation.before:m;
   const myTurn=expectedPlayers(m).includes(0)&&m.controls[0]==='human';
   const battleView=m.mode==='battle'&&m.battle&&m.phase!=='select';
-  const tools=(!adventureScene&&canLeaveSelection(m)?btn('返回对局大厅','home','ghost small'):'')+(battleView?btn(store.battleCompact?'切换完整视图':'切换紧凑视图','battle-layout','ghost small',`aria-pressed="${store.battleCompact}"`):'')+(m.status==='active'?btn(m.controls[0]==='ai'?'恢复自己操作':'暂离 / AI代出','control','ghost small')+(battleView&&m.phase!=='battle-replace'?btn('投降','battle-surrender','danger small'):''):'');
+  const tools=(adventureScene?btn('暂停并返回路线','adventure-map','ghost small'):'')+(!adventureScene&&canLeaveSelection(m)?btn('返回对局大厅','home','ghost small'):'')+(battleView?btn(store.battleCompact?'切换完整视图':'切换紧凑视图','battle-layout','ghost small',`aria-pressed="${store.battleCompact}"`):'')+(m.status==='active'?btn(m.controls[0]==='ai'?'恢复自己操作':'暂离 / AI代出','control','ghost small')+(battleView&&m.phase!=='battle-replace'?btn('投降','battle-surrender','danger small'):''):'');
   const content=m.status==='finished'?finalView(m):pointRoundPending(m)?pointRoundResult(m):myTurn?privateTurn(m,0):sharedTurn(m);
   return `<main class="wrap ${battleView?'battle-match':'point-match'} ${battleView&&store.battleCompact?'compact':''}"><div class="match-head"><div><div class="eyebrow">${m.mode==='battle'?'相性决斗 / BATTLE':'衡量试炼 / POINT DUEL'}</div><h2>${m.status==='finished'?'对局结果':m.mode==='battle'?(m.expedition?'冒险小队战':'相性决斗'):m.phase==='lineup-reveal'?'衡量试炼 · 阵容展示':`衡量试炼 · ${Math.min(m.phase==='round-result'?m.round:m.round+1,5)} / 5`}</h2></div><div class="match-tools">${tools}</div></div>${adventureScene?`<div class="banner" role="status"><strong>冒险第${store.adventure.node.floor}层 · ${NODE_LABELS[store.adventure.node.type]}</strong><span>${esc(store.adventure.enemyBuff)}</span></div>`:''}${adventureQueueView(m)}${scoreboard(publicMatch)}${flowControls(m)}${battleView&&store.battleCompact&&m.status==='active'?`<div class="combat-layout">${content}</div>`:content}${lineupReference(publicMatch)}<details class="log" ${readingOpen.log?'open':''}><summary>查看已公开的对局记录（${publicMatch.history.length}）</summary><ol>${publicMatch.history.map(t=>`<li>${esc(t)}</li>`).join('')}</ol></details></main>`;
 }
@@ -651,6 +655,9 @@ document.addEventListener('click',event=>{
   const a=target.dataset.action,m=store.match,p=0;
   if(pendingAdventureExit&&!['retry-save','close-dialog','close-card','zoom'].includes(a))return toast('请先重试保存节点结果。');
   if(adventureScene&&a==='adventure-map')return returnToAdventure();
+  if(adventureScene&&a==='adventure-lobby')return returnToAdventure(false,links.home);
+  if(adventureScene&&a==='adventure-codex')return returnToAdventure(false,links.codex);
+  if(adventureScene&&a==='adventure-collection')return returnToAdventure(false,links.collection);
   if(adventureScene&&a==='adventure-settle')return returnToAdventure(true);
   if(adventureScene&&a==='help'){modal('冒险节点规则','<p>冒险节点AI固定高难度。新版战斗普通／精英／终点最多投入3／4／6个单位，NPC2／3／5张且出场顺序公开固定。留场者状态、护盾和每战一次记录不因换对手刷新；撤退不返还名额。克制只使技能直接伤害×1.5，不直接判胜；战斗HP沿用冒险伤势，临时状态重新初始化。</p><p>拼点仍按五小局与六项数值比较，冒险比较强化单独显示；无论是否上场均算一次休息。双生／进化只检查本次小队。</p><p>赢失卡只影响本次冒险小队。挑战结束后点击“结算节点并返回路线”；暂停返回不结算、不放弃。途中卡不带出，通关5包，每包一次现有抽取。新版每实际击败／赢取一张卡结算10金币，NPC撤退不计金币及赢卡。小队最多8张，拼点结束后统一整理新卡；商人消费，冒险结束清空金币。</p>');return;}
   if(a==='supply-skip'){feedback.stopAudio();supplyPresentation?.skip();return;}
@@ -896,10 +903,10 @@ document.addEventListener('keydown',event=>{
 });
 document.addEventListener('toggle',event=>{if(!event.target.isConnected)return;if(event.target.matches?.('.preset-list')){presetsOpen=event.target.open;return;}if(event.target.matches?.('.draft-overview')){draftOverviewOpen=event.target.open;return;}if(event.target.matches?.('.combat-details')){scheduleAI();return;}if(event.target.matches?.('.log, .lineup-reference')){readingOpen[event.target.matches('.log')?'log':'lineup']=event.target.open;scheduleAI();}},true);
 if(sessionUpdated||!hadSavedSession)save();
-if(adventureRequested&&!adventureScene)window.location.replace('adventure.html');
+if(adventureRequested&&!adventureScene)window.location.replace(links.adventure);
 else{
   render();
-  if(!adventureScene&&!supplyRequested&&store.tutorial.status==='welcome')welcomeTutorial();
+  if(!adventureScene&&!requestedPage&&store.tutorial.status==='welcome')welcomeTutorial();
   else maybeOpenEasterEgg();
 }
 
