@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {freshSession} from '../dist/session.js';
 import {loadSession} from '../dist/storage.js';
 import {drawSupply,drawTutorialSupply,grantSupplyPacks,supplyPackCount,exchangeCard,recycleCards,SUPPLY_CONSUMES_PACKS} from '../dist/supply.js';
-import {awardAdventurePack} from '../dist/adventure.js';
+import {awardAdventurePack} from './helpers/prepared-adventure.mjs';
 
 const ids=()=>{let n=0;return ()=>`pack-test-${++n}`;};
 test('测试阶段单抽和十连均不扣包，零包仍能抽取，共用原有保底',()=>{

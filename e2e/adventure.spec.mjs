@@ -100,7 +100,7 @@ test('真实收藏选6张出发，完整路线和卡面在刷新后保留',async
   const s=session();await openAdventure(page,s);
   await expect(page.getByRole('button',{name:'开始冒险',exact:true})).toBeDisabled();
   for(const name of s.players[0].cards.slice(0,6).map(c=>CARD[c.cardId].name))await page.getByRole('button',{name:`选择 ${name}`,exact:true}).click();
-  await page.getByRole('button',{name:'开始冒险',exact:true}).click();
+  await page.getByRole('button',{name:'开始冒险',exact:true}).click();await page.getByRole('button',{name:'领取此奖励',exact:true}).first().click();
   await expect(page.getByRole('heading',{name:'选择下一条路线'})).toBeVisible();
   await expect(page.locator('.adv-node.available')).toHaveCount(3);
   await expect(page.locator('.adv-node')).toHaveCount(32);
@@ -148,7 +148,7 @@ test('投降只失去冒险副本，继续下一层且无法返回旧节点',asy
   await page.getByRole('button',{name:'投降',exact:true}).click();
   await page.getByRole('button',{name:'投降并失去当前卡',exact:true}).click();
   await page.getByRole('button',{name:'结算节点并返回路线'}).click();
-  const after=await saved(page);expect(after.adventure.team.length).toBe(3);expect(after.players).toEqual(s.players);
+  const after=await saved(page);expect(after.adventure.team.length).toBe(4);expect(after.players).toEqual(s.players);
   await expect(page.locator('[data-id="1-0"]')).toBeDisabled();
   await expect(page.locator('.adv-node.available').first()).toBeEnabled();await noOverflow(page);
 });

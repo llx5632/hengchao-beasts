@@ -2,13 +2,14 @@ import {CARDS,CARD} from './data.js';
 import {RULES_REVISION,ADVENTURE_VERSION,ADVENTURE_MAP_REVISION} from './match-rules.js';
 import {createMatch,dispatch,shuffled} from './engine.js';
 import {grantSupplyPacks} from './supply.js';
+import {MECHANISMS,mechanismKey,mechanismKinds,hasMechanism} from './adventure-upgrades.js';
 
 // First-playtest values. They are overlays, not changes to collectible cards.
 export const ADVENTURE_CONFIG=Object.freeze({floors:12,width:3,starters:6,
-  capacity:8,playerLimits:{battle:3,'elite-battle':4,final:6},enemyCounts:{battle:2,'elite-battle':3,final:5},goldPerCard:10,
+  capacity:8,playerLimits:{battle:2,'elite-battle':3,final:5},enemyCounts:{battle:3,'elite-battle':4,final:6},goldPerCard:10,
   shopCardPrices:{'低阶':20,'中阶':40,'高阶':60},shopPotionPrice:15,shopUpgradePrice:30,
   skillStep:5,skillCap:15,shieldStep:10,shieldCap:30,pointStep:10,pointCap:30,potionHealing:30,
-  eliteShield:20,eliteDamage:5,elitePointHp:20,finalShield:40,finalDamage:10});
+  eliteShield:10,eliteDamage:0,elitePointHp:20,finalShield:20,finalDamage:5});
 export const NODE_LABELS={battle:'普通战斗',point:'普通拼点','elite-battle':'精英战斗','elite-point':'精英拼点',event:'随机事件',heal:'疗愈泉',potion:'遗落补给',rest:'全队恢复',merchant:'路线商人',final:'终点挑战'};
 const check=(ok,message)=>{if(!ok)throw new Error(message);};
 export function seededRandom(seed){let n=seed>>>0;return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296;};}
@@ -76,9 +77,9 @@ export function createAdventure(inventory,ids,seed=Date.now()>>>0){
   check(Array.isArray(ids)&&ids.length===6&&new Set(ids).size===6,'请选择6张实际持有的谱印');
   const selected=ids.map(id=>inventory.find(c=>c.id===id));check(selected.every(c=>c&&CARD[c.cardId]),'只能带入当前持有的谱印');
   const map=generateAdventureMap(seed);validateAdventureMap(map);
-  return {rulesRevision:RULES_REVISION,version:ADVENTURE_VERSION,mapRevision:ADVENTURE_MAP_REVISION,id:`adventure-${seed}-${ids.join('-')}`,seed,status:'map',floor:0,position:null,map,
+  return {rulesRevision:RULES_REVISION,version:ADVENTURE_VERSION,mapRevision:ADVENTURE_MAP_REVISION,id:`adventure-${seed}-${ids.join('-')}`,seed,status:'opening',mechanisms:[],floor:0,position:null,map,
     gold:0,goldEarned:0,boosts:{damage:[0,0],shield:0,pointHp:0},pendingCards:[],bonusRewards:[],
-    team:selected.map(member),match:null,node:null,completed:[],history:[],potions:0,relics:{damage:0,shield:0,pointHp:0},offers:[],packAwarded:false};
+    team:selected.map(member),match:null,node:null,completed:[],history:[],potions:0,relics:{damage:0,shield:0,pointHp:0},offers:shuffled(mechanismKinds(),seededRandom(seed^0x71357)).slice(0,3),packAwarded:false};
 }
 export function availableNodes(run){return run.status!=='map'?[]:run.floor===0?run.map[0]:run.map.flat().filter(n=>run.map.flat().find(p=>p.id===run.position)?.next.includes(n.id));}
 export function adventureHp(card){return card.rest>=2?CARD[card.cardId].hp:card.hp;}
@@ -100,13 +101,13 @@ function beginEncounter(run,mode){
   // Sampling with replacement supports a small high-tier pool, with distinct instances.
   const count=mode==='point'?5:(ADVENTURE_CONFIG.enemyCounts[run.node.type]??2);
   const enemies=Array.from({length:count},(_,i)=>({id:`enemy-${run.seed}-${run.node.id}-${i}`,cardId:choose(pool,rng).id}));
-  const hard={shield:isFinal?40:isElite?20:0,damage:isFinal?10:isElite?5:0,pointHp:isElite?20:0};
+  const hard={shield:isFinal?20:isElite?10:0,damage:isFinal?5:0,pointHp:isElite?20:0};
   const match=createMatch(mode,[run.team,enemies]);
   match.difficulty='hard';match.controls=['human','ai'];match.playerNames=['探索者',isFinal?'终点守卫':isElite?'精英探索者':'群岛探索者'];
   const bonuses=teamBonuses(run);
-  match.adventure={profiles:profiles(run,enemies,hard),teamDamage:[0,0],teamShield:[bonuses.shield,0],teamPointHp:[bonuses.pointHp,0]};
+  match.adventure={profiles:profiles(run,enemies,hard),teamDamage:[0,0],teamShield:[bonuses.shield,0],teamPointHp:[bonuses.pointHp,0],mechanisms:[...run.mechanisms],lightActive:hasMechanism(run,'light')&&run.team.length<=6};
   if(mode==='battle')match.expedition={limits:[ADVENTURE_CONFIG.playerLimits[run.node.type]??3,count],queue:enemies.map(c=>c.id),roster:structuredClone(enemies),units:[[],[]],out:[[],[]],defeated:[[],[]],escaped:[[],[]]};
-  run.enemyBuff=isFinal?'终点：开场护盾40、技能直接伤害＋10':isElite?(mode==='battle'?'精英：开场护盾20、技能直接伤害＋5':'精英：最大HP比较值＋20'):'普通：无额外强化';
+  run.enemyBuff=isFinal?'终点：开场护盾20、技能直接伤害＋5':isElite?(mode==='battle'?'精英：开场护盾10':'精英：最大HP比较值＋20'):'普通：无额外强化';
   run.match=match;run.status='encounter';return run;
 }
 export function enterAdventureNode(run,id){
@@ -160,8 +161,10 @@ const normalRewards=['damage0','damage1','shield','point','potion'];
 export function rewardOffers(run){
   const options=elite(run.node)?['relic-damage','relic-shield','relic-point']:normalRewards;
   const available=options.filter(kind=>rewardAvailable(run,kind));
-  if(!available.length)available.push('potion');
-  return shuffled(available,nodeRng(run)).slice(0,3);
+  const mechanisms=shuffled(mechanismKinds().filter(kind=>rewardAvailable(run,kind)),nodeRng(run));
+  const picked=[...mechanisms.slice(0,elite(run.node)?2:1),...shuffled(available,nodeRng(run))].slice(0,3);
+  while(picked.length<3)picked.push('potion');
+  return picked;
 }
 export function settleAdventureEncounter(run){
   check(run.version===2&&run.status==='encounter'&&run.match?.status==='finished','当前挑战尚未结束');
@@ -172,20 +175,24 @@ export function advanceAdventureMatch(run,action,rng=Math.random){
   check(run.status==='encounter','当前不在挑战中');const next=structuredClone(run);
   next.match=dispatch(next.match,action,rng);return next;
 }
-export const REWARD_LABELS={damage0:'全队技能一直接伤害＋5（同类合计上限＋15）',damage1:'全队技能二直接伤害＋5（同类合计上限＋15）',shield:'全队首次登场护盾＋10（同类合计上限30）',point:'全队拼点最大HP比较值＋10（同类合计上限＋30）',potion:'获得1瓶疗伤药，节点之间恢复30HP',
+export const REWARD_LABELS={damage0:'全队技能一直接伤害＋5（基础强化合计上限＋15）',damage1:'全队技能二直接伤害＋5（基础强化合计上限＋15）',shield:'全队首次登场护盾＋10（基础强化合计上限30）',point:'全队拼点最大HP比较值＋10（基础强化合计上限＋30）',potion:'获得1瓶疗伤药，节点之间恢复30HP',
   'relic-damage':'锐锋遗物：全队技能直接伤害＋5（全队上限＋15）','relic-shield':'护航遗物：全队开场护盾＋10（全队上限30）','relic-point':'衡量遗物：全队拼点HP比较值＋10（全队上限＋30）'};
 export function takeAdventureReward(run,kind){
-  check(run.status==='reward'&&run.offers.includes(kind),'请选择本次提供的奖励');const next=structuredClone(run);
-  if(kind==='potion')next.potions++;
+  check(['opening','reward'].includes(run.status)&&run.offers.includes(kind),'请选择本次提供的奖励');const next=structuredClone(run);
+  if(mechanismKey(kind)){check(rewardAvailable(next,kind),'该机制已经获得');next.mechanisms.push(mechanismKey(kind));}
+  else if(kind==='potion')next.potions++;
   else if(kind.startsWith('relic-')){
     const key={damage:'damage',shield:'shield',point:'pointHp'}[kind.slice(6)],step=key==='damage'?5:10,cap=key==='damage'?15:30;
     check(next.relics[key]<cap,'该遗物已达上限');next.relics[key]=Math.min(cap,next.relics[key]+step);
   }else applyTeamUpgrade(next,kind);
-  next.history.push(`选择奖励：${REWARD_LABELS[kind]}`);next.offers=[];next.status='map';return next;
+  next.history.push(`选择强化：${teamRewardLabel(kind)}`);next.offers=[];next.status='map';return next;
 }
+export function skipAdventureReward(run){check(run.status==='reward','开局必须选择一个机制强化');const next=structuredClone(run);next.offers=[];next.status='map';next.history.push('放弃本次强化奖励');return next;}
 export function useAdventurePotion(run,id){
   check(['map','merchant'].includes(run.status)&&run.potions>0,'当前不能使用疗伤药');const next=structuredClone(run),c=next.team.find(c=>c.id===id);check(c,'该队员不在小队中');
-  check(adventureHp(c)<CARD[c.cardId].hp,'该队员已经满血');c.hp=Math.min(CARD[c.cardId].hp,adventureHp(c)+30);next.potions--;return next;
+  check(adventureHp(c)<CARD[c.cardId].hp,'该队员已经满血');c.hp=Math.min(CARD[c.cardId].hp,adventureHp(c)+30);next.potions--;
+  if(hasMechanism(next,'kit')){const other=next.team.filter(v=>v.id!==id&&adventureHp(v)<CARD[v.cardId].hp).sort((a,b)=>adventureHp(a)/CARD[a.cardId].hp-adventureHp(b)/CARD[b.cardId].hp||a.id.localeCompare(b.id))[0];if(other)other.hp=Math.min(CARD[other.cardId].hp,adventureHp(other)+15);}
+  return next;
 }
 export function abandonAdventure(run){check(!['won','lost'].includes(run.status),'冒险已结束');return fail(structuredClone(run),'已主动放弃本次冒险。');}
 export function awardAdventurePack(session){
@@ -206,13 +213,15 @@ export function claimAdventureBonus(session,nodeId){
   r.history.push(`第${Number(nodeId.split('-')[0])}层：领取1个补给包`);return awardAdventurePack(next);
 }
 
-export function teamBonuses(run){
-  return {damage:[0,1].map(i=>Math.min(ADVENTURE_CONFIG.skillCap,(run.boosts?.damage[i]??0)+(run.relics?.damage??0))),shield:Math.min(ADVENTURE_CONFIG.shieldCap,(run.boosts?.shield??0)+(run.relics?.shield??0)),pointHp:Math.min(ADVENTURE_CONFIG.pointCap,(run.boosts?.pointHp??0)+(run.relics?.pointHp??0))};
+export function teamBonuses(run,{mechanisms=true}={}){
+  const light=mechanisms&&hasMechanism(run,'light')&&run.team.length<=6;
+  return {damage:[0,1].map(i=>Math.min(ADVENTURE_CONFIG.skillCap,(run.boosts?.damage[i]??0)+(run.relics?.damage??0))+(light?10:0)),shield:Math.min(ADVENTURE_CONFIG.shieldCap,(run.boosts?.shield??0)+(run.relics?.shield??0))+(light?10:0),pointHp:Math.min(ADVENTURE_CONFIG.pointCap,(run.boosts?.pointHp??0)+(run.relics?.pointHp??0))+(light?20:0)};
 }
-export function teamRewardLabel(kind){return ({damage0:'全队技能一直接伤害＋5',damage1:'全队技能二直接伤害＋5',shield:'全队首次登场护盾＋10',point:'全队拼点HP比较值＋10'})[kind]??REWARD_LABELS[kind];}
+export function teamRewardLabel(kind){if(mechanismKey(kind))return MECHANISMS[mechanismKey(kind)].name;return ({damage0:'全队技能一直接伤害＋5',damage1:'全队技能二直接伤害＋5',shield:'全队首次登场护盾＋10',point:'全队拼点HP比较值＋10'})[kind]??REWARD_LABELS[kind];}
 function rewardAvailable(run,kind){
+  if(mechanismKey(kind))return Boolean(MECHANISMS[mechanismKey(kind)]&&!hasMechanism(run,mechanismKey(kind)));
   if(kind==='potion')return true;
-  const b=teamBonuses(run);
+  const b=teamBonuses(run,{mechanisms:false});
   return kind==='shield'||kind==='relic-shield'?b.shield<30:kind==='point'||kind==='relic-point'?b.pointHp<30:kind==='relic-damage'?b.damage.some(v=>v<15):b.damage[Number(kind.at(-1))]<15;
 }
 function applyTeamUpgrade(run,kind){
@@ -245,8 +254,9 @@ function settleEncounter(next,match,old){
   if(context)for(const c of next.team)if(played.includes(c.id))c.hp=Math.max(0,Math.min(CARD[c.cardId].hp,context.memory[c.id]??c.hp));
   restTeam(next,played);
   const won=match.mode==='battle'?(match.expedition?.defeated[1]??[]):match.transfers.filter(t=>t.from===1&&t.to===0).map(t=>({id:t.id,cardId:t.cardId}));
-  const coins=won.length*ADVENTURE_CONFIG.goldPerCard;next.gold=(next.gold??0)+coins;next.goldEarned=(next.goldEarned??0)+coins;
-  next.lastSettlement={mode:match.mode,winner:match.winner,earnedGold:coins,cardCount:won.length};
+  const extra=hasMechanism(next,'wager')&&match.mode==='point'?match.rounds.filter(r=>r.kind==='win'&&r.winner===0&&r.comparison.numbers[0]<r.comparison.numbers[1]).length*10:0;
+  const coins=won.length*ADVENTURE_CONFIG.goldPerCard+extra;next.gold=(next.gold??0)+coins;next.goldEarned=(next.goldEarned??0)+coins;
+  next.lastSettlement={mode:match.mode,winner:match.winner,earnedGold:coins,bonusGold:extra,cardCount:won.length};
   next.history.push(`第${next.node.floor}层：${NODE_LABELS[next.node.type]}${match.winner===0?'胜利':match.winner===1?'失利':'平局'}，实际${match.mode==='battle'?'击败':'赢取'}${won.length}张，获得${coins}金币`);
   finishNode(next,match.winner);
   if(next.status==='map'&&match.winner===0){next.offers=rewardOffers(next);next.status='reward';}
@@ -259,19 +269,21 @@ function settleEncounter(next,match,old){
   return next;
 }
 function merchantStock(run){
-  const rng=nodeRng(run),cards=shuffled(CARDS,rng).slice(0,3),upgrades=shuffled(normalRewards.filter(k=>k!=='potion'),rng).slice(0,2);
+  const rng=nodeRng(run),cards=shuffled(CARDS,rng).slice(0,3);
+  const upgrades=shuffled([...mechanismKinds(),...normalRewards.filter(k=>k!=='potion')].filter(k=>rewardAvailable(run,k)),rng).slice(0,3);
+  while(upgrades.length<3)upgrades.push('potion');
   return [...cards.map((c,i)=>({id:`shop-card-${run.node.id}-${i}`,type:'card',cardId:c.id,price:ADVENTURE_CONFIG.shopCardPrices[c.tier],sold:false})),
     {id:`shop-potion-${run.node.id}`,type:'potion',price:ADVENTURE_CONFIG.shopPotionPrice,sold:false},
-    ...upgrades.map(kind=>({id:`shop-${kind}-${run.node.id}`,type:'upgrade',kind,price:ADVENTURE_CONFIG.shopUpgradePrice,sold:false}))];
+    ...upgrades.map((kind,i)=>({id:`shop-upgrade-${run.node.id}-${i}`,type:'upgrade',kind,price:mechanismKey(kind)?40:kind==='potion'?15:30,sold:false}))];
 }
 export function buyAdventureItem(run,itemId,replaceId=null){
   check(run.version>=2&&run.status==='merchant','当前不在商人处');
-  const next=structuredClone(run),item=next.shop.find(i=>i.id===itemId);check(item&&!item.sold,'该商品已售出或不存在');check(next.gold>=item.price,'金币不足');
+  const next=structuredClone(run),item=next.shop.find(i=>i.id===itemId);check(item&&!item.sold&&!item.closed,'该商品已售出或不存在');check(next.gold>=item.price,'金币不足');
   if(item.type==='card'){
     if(next.team.length>=8){const index=next.team.findIndex(c=>c.id===replaceId);check(index>=0,'冒险小队已满，请先选择替换的队员');next.team.splice(index,1);}
     next.team.push(member({id:`bought-${next.seed}-${item.id}`,cardId:item.cardId}));
   }else if(item.type==='potion')next.potions++;
-  else applyTeamUpgrade(next,item.kind);
+  else {check(!next.shop.some(i=>i.type==='upgrade'&&i.sold),'本店已经选择过强化');if(mechanismKey(item.kind)){check(rewardAvailable(next,item.kind),'该机制已经获得');next.mechanisms.push(mechanismKey(item.kind));}else if(item.kind==='potion')next.potions++;else applyTeamUpgrade(next,item.kind);for(const i of next.shop)if(i.type==='upgrade'&&i.id!==item.id)i.closed=true;}
   next.gold-=item.price;item.sold=true;next.history.push(`商人交易：${item.type==='card'?CARD[item.cardId].name:item.type==='potion'?'疗伤药':teamRewardLabel(item.kind)}，花费${item.price}金币`);
   return next;
 }

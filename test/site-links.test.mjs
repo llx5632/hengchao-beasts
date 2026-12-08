@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {siteLinks} from '../dist/site-links.js';
 import {ENTRY_PAGES,entryHTML} from '../scripts/deploy-entries.mjs';
 import {freshSession,SAVE_KEY} from '../dist/session.js';
-import {createAdventure,enterAdventureNode} from '../dist/adventure.js';
+import {createAdventure,enterAdventureNode} from './helpers/prepared-adventure.mjs';
 import {appHarness} from './helpers/app-harness.mjs';
 
 test('版本变化只改变资源基址，三个页面的公开地址不变',async()=>{

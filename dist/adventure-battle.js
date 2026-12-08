@@ -17,6 +17,8 @@ export function prepareTeamBattle(m,previous){
   b.adventure.continuous=true;
   b.adventure.memory=structuredClone(old?.memory??{});
   b.adventure.played=structuredClone(old?.played??[[],[]]);
+  b.adventure.relayConsumed=[...(old?.relayConsumed??[])];
+  b.adventure.victoryUsed=[...(old?.victoryUsed??[])];
   b.adventure.unitMembers=[[],[]];
   for(const p of [0,1]){
     const id=b.instances[p].id,survives=previous?.instances[p].id===id&&!t.out[p].includes(id);
@@ -35,6 +37,7 @@ export function prepareTeamBattle(m,previous){
     b.adventure.memory[id]=b.hp[p];
   }
   b.adventure.unavailable=t.units.flatMap((units,p)=>units.flat().filter(id=>!b.adventure.unitMembers[p].includes(id))).concat(t.out.flat());
+  b.adventure.relayEligible=t.units[0].length>1;
   b.last=null;b.actor=null;b.dicePending=null;b.declaredStrike=[false,false];m.rps=[null,null];
 }
 export function syncTeamBattle(m){

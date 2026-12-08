@@ -1,3 +1,4 @@
+import {MECHANISMS,unitKey} from './adventure-upgrades.js';
 import {CARD} from './data.js';
 import {esc,btn} from './ui.js';
 
@@ -13,4 +14,11 @@ export function teamClashSummary(m){
   if(!m.expedition)return '';
   const t=m.expedition;
   return `<p class="footnote">本节点实际击败 ${t.defeated[1].length} 张NPC卡，结算可得 ${t.defeated[1].length*10} 金币；NPC撤退 ${t.escaped[1].length} 张，不计金币和可选赢卡。${m.status==='finished'&&m.winner===0?'返回路线后从击败的卡中最多选1张。':''}</p>`;
+}
+
+export function adventureMechanismsView(m){
+  const keys=m.adventure?.mechanisms??[];if(!keys.length)return '';
+  const a=m.battle?.adventure,key=m.battle?unitKey(m.battle,0):null;
+  const state=id=>id==='light'?(m.adventure.lightActive?'本节点生效':'本节点未生效'):id==='relay'&&a?(a.relayConsumed?.includes(key)?'本单位已触发':a.relayEligible?'本单位待发':'待替补上场'):id==='victory'&&a?(a.victoryUsed?.includes(key)?'本单位已触发':'本单位可触发'):'';
+  return `<details class="panel adventure-mechanisms"><summary>小队机制 · ${keys.length}项</summary>${keys.map(id=>`<p><strong>${MECHANISMS[id].name}</strong> ${state(id)}<br>${MECHANISMS[id].text}</p>`).join('')}</details>`;
 }

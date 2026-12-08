@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generateAdventureMap,validateAdventureMap,ADVENTURE_CONFIG} from '../dist/adventure.js';
+import {generateAdventureMap,validateAdventureMap,ADVENTURE_CONFIG} from './helpers/prepared-adventure.mjs';
 test('拼点纵向路线累计可超过四次，挑战路线可超过三次精英，配置不再保留旧上限',()=>{
   assert(!('eliteLimit' in ADVENTURE_CONFIG));assert(!('pointLimit' in ADVENTURE_CONFIG));let elitePaths=0;
   for(let seed=0;seed<100;seed++){const map=generateAdventureMap(seed),point=map[1].find(n=>n.routeStyle==='point').column,challenge=map[1].find(n=>n.routeStyle==='challenge').column;

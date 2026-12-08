@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {freshSession,createLocalMatch,upgradeSession,RULES_REVISION,SAVE_KEY} from '../dist/session.js';
 import {createMatch} from '../dist/engine.js';
 import {loadSession} from '../dist/storage.js';
-import {createAdventure} from '../dist/adventure.js';
+import {createAdventure} from './helpers/prepared-adventure.mjs';
 import {beginTutorialLesson} from '../dist/tutorial.js';
 import {appHarness} from './helpers/app-harness.mjs';
 

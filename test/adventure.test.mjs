@@ -5,7 +5,7 @@ import {freshSession,createLocalMatch} from '../dist/session.js';
 import {dispatch,aiAction,expectedPlayers} from '../dist/engine.js';
 import {previewSkill,resolveCombatAction} from '../dist/combat.js';
 import {publicPointOpponents} from '../dist/ai.js';
-import {createAdventure,generateAdventureMap,validateAdventureMap,availableNodes,enterAdventureNode,advanceAdventureMatch,settleAdventureEncounter,adventureHp,takeAdventureReward,useAdventurePotion,awardAdventurePack,abandonAdventure,takeAdventureCard} from '../dist/adventure.js';
+import {createAdventure,generateAdventureMap,validateAdventureMap,availableNodes,enterAdventureNode,advanceAdventureMatch,settleAdventureEncounter,adventureHp,takeAdventureReward,useAdventurePotion,awardAdventurePack,abandonAdventure,takeAdventureCard} from './helpers/prepared-adventure.mjs';
 import {readyAdventurePair} from './helpers/adventure-fixture.mjs';
 import {drawSupply} from '../dist/supply.js';
 
@@ -57,7 +57,7 @@ test('普通敌方限中高阶，精英限高阶且有独立buff，不修改定�
     const r=encounter(kind.includes('point')?'point':'battle',undefined,kind);
     assert.equal(r.match.difficulty,'hard');
     assert(r.match.inventories[1].every(c=>kind.startsWith('elite')?CARD[c.cardId].tier==='高阶':['中阶','高阶'].includes(CARD[c.cardId].tier)));
-    assert.equal(r.match.inventories[1].length,kind.includes('point')?5:kind.startsWith('elite')?3:2);
+    assert.equal(r.match.inventories[1].length,kind.includes('point')?5:kind.startsWith('elite')?4:3);
     if(kind.startsWith('elite'))assert(r.match.adventure.profiles[r.match.inventories[1][0].id].shield>0);
   }
   assert.deepEqual(CARDS,defs);
@@ -103,7 +103,7 @@ test('节点败北只移除实际失卡，没有额外奖励但仍可继续；�
   let r=action(encounter(),1);const lost=r.team[0].id;
   r.match.battle.hp[0]=1;r=advanceAdventureMatch(r,{type:'attack',player:1,skill:0});
   r=completeBattle(r,'loss');assert.equal(r.match.winner,1);r=settleAdventureEncounter(r);
-  assert.equal(r.team.length,3);assert(!r.team.some(c=>c.id===lost));assert.equal(r.status,'map');assert.equal(r.offers.length,0);
+  assert.equal(r.team.length,4);assert(!r.team.some(c=>c.id===lost));assert.equal(r.status,'map');assert.equal(r.offers.length,0);
   assert.throws(()=>settleAdventureEncounter(r),/尚未结束/);assert(availableNodes(r).length);
 });
 test('成功撤退保卡且不领奖，最终挑战撤退仍失败',()=>{

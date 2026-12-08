@@ -22,7 +22,7 @@ import { adventureSceneSnapshot, settleAdventureScene } from './adventure-scene.
 import { adventurePointCard } from './adventure-rules.js';
 import { NODE_LABELS } from './adventure.js';
 import {teamBattleChoices} from './adventure-battle.js';
-import {adventureQueueView,teamClashSummary} from './adventure-ui.js';
+import {adventureQueueView,teamClashSummary,adventureMechanismsView} from './adventure-ui.js';
 import {adventureFeedbackCues,relayFeedbackCues,createAdventureFeedback,rememberAdventureFeedback} from './adventure-feedback.js';
 import {siteLinks} from './site-links.js';
 
@@ -447,7 +447,7 @@ function matchView(){
   const battleView=m.mode==='battle'&&m.battle&&m.phase!=='select';
   const tools=(adventureScene?btn('暂停并返回路线','adventure-map','ghost small'):'')+(!adventureScene&&canLeaveSelection(m)?btn('返回对局大厅','home','ghost small'):'')+(battleView?btn(store.battleCompact?'切换完整视图':'切换紧凑视图','battle-layout','ghost small',`aria-pressed="${store.battleCompact}"`):'')+(m.status==='active'?btn(m.controls[0]==='ai'?'恢复自己操作':'暂离 / AI代出','control','ghost small')+(battleView&&m.phase!=='battle-replace'?btn('投降','battle-surrender','danger small'):''):'');
   const content=m.status==='finished'?finalView(m):pointRoundPending(m)?pointRoundResult(m):myTurn?privateTurn(m,0):sharedTurn(m);
-  return `<main class="wrap ${battleView?'battle-match':'point-match'} ${battleView&&store.battleCompact?'compact':''}"><div class="match-head"><div><div class="eyebrow">${m.mode==='battle'?'相性决斗 / BATTLE':'衡量试炼 / POINT DUEL'}</div><h2>${m.status==='finished'?'对局结果':m.mode==='battle'?(m.expedition?'冒险小队战':'相性决斗'):m.phase==='lineup-reveal'?'衡量试炼 · 阵容展示':`衡量试炼 · ${Math.min(m.phase==='round-result'?m.round:m.round+1,5)} / 5`}</h2></div><div class="match-tools">${tools}</div></div>${adventureScene?`<div class="banner" role="status"><strong>冒险第${store.adventure.node.floor}层 · ${NODE_LABELS[store.adventure.node.type]}</strong><span>${esc(store.adventure.enemyBuff)}</span></div>`:''}${adventureQueueView(m)}${scoreboard(publicMatch)}${flowControls(m)}${battleView&&store.battleCompact&&m.status==='active'?`<div class="combat-layout">${content}</div>`:content}${lineupReference(publicMatch)}<details class="log" ${readingOpen.log?'open':''}><summary>查看已公开的对局记录（${publicMatch.history.length}）</summary><ol>${publicMatch.history.map(t=>`<li>${esc(t)}</li>`).join('')}</ol></details></main>`;
+  return `<main class="wrap ${battleView?'battle-match':'point-match'} ${battleView&&store.battleCompact?'compact':''}"><div class="match-head"><div><div class="eyebrow">${m.mode==='battle'?'相性决斗 / BATTLE':'衡量试炼 / POINT DUEL'}</div><h2>${m.status==='finished'?'对局结果':m.mode==='battle'?(m.expedition?'冒险小队战':'相性决斗'):m.phase==='lineup-reveal'?'衡量试炼 · 阵容展示':`衡量试炼 · ${Math.min(m.phase==='round-result'?m.round:m.round+1,5)} / 5`}</h2></div><div class="match-tools">${tools}</div></div>${adventureScene?`<div class="banner" role="status"><strong>冒险第${store.adventure.node.floor}层 · ${NODE_LABELS[store.adventure.node.type]}</strong><span>${esc(store.adventure.enemyBuff)}</span></div>`:''}${adventureMechanismsView(m)}${adventureQueueView(m)}${scoreboard(publicMatch)}${flowControls(m)}${battleView&&store.battleCompact&&m.status==='active'?`<div class="combat-layout">${content}</div>`:content}${lineupReference(publicMatch)}<details class="log" ${readingOpen.log?'open':''}><summary>查看已公开的对局记录（${publicMatch.history.length}）</summary><ol>${publicMatch.history.map(t=>`<li>${esc(t)}</li>`).join('')}</ol></details></main>`;
 }
 const hasRevealSequence=cues=>cues.some(({kind})=>kind==='rps-hands'||kind==='point-numbers');
 function presentPointResult(before,match,cues,destination){
@@ -659,7 +659,7 @@ document.addEventListener('click',event=>{
   if(adventureScene&&a==='adventure-codex')return returnToAdventure(false,links.codex);
   if(adventureScene&&a==='adventure-collection')return returnToAdventure(false,links.collection);
   if(adventureScene&&a==='adventure-settle')return returnToAdventure(true);
-  if(adventureScene&&a==='help'){modal('冒险节点规则','<p>冒险节点AI固定高难度。新版战斗普通／精英／终点最多投入3／4／6个单位，NPC2／3／5张且出场顺序公开固定。留场者状态、护盾和每战一次记录不因换对手刷新；撤退不返还名额。克制只使技能直接伤害×1.5，不直接判胜；战斗HP沿用冒险伤势，临时状态重新初始化。</p><p>拼点仍按五小局与六项数值比较，冒险比较强化单独显示；无论是否上场均算一次休息。双生／进化只检查本次小队。</p><p>赢失卡只影响本次冒险小队。挑战结束后点击“结算节点并返回路线”；暂停返回不结算、不放弃。途中卡不带出，通关5包，每包一次现有抽取。新版每实际击败／赢取一张卡结算10金币，NPC撤退不计金币及赢卡。小队最多8张，拼点结束后统一整理新卡；商人消费，冒险结束清空金币。</p>');return;}
+  if(adventureScene&&a==='help'){modal('冒险节点规则','<p>冒险节点AI固定高难度。新版战斗普通／精英／终点最多投入2／3／5个单位，NPC3／4／6张且出场顺序公开固定。留场者状态、护盾和每战一次记录不因换对手刷新；撤退不返还名额。克制只使技能直接伤害×1.5，不直接判胜；战斗HP沿用冒险伤势，临时状态重新初始化。</p><p>拼点仍按五小局与六项数值比较，冒险比较强化单独显示；无论是否上场均算一次休息。双生／进化只检查本次小队。</p><p>赢失卡只影响本次冒险小队。挑战结束后点击“结算节点并返回路线”；暂停返回不结算、不放弃。途中卡不带出，通关5包，每包一次现有抽取。新版每实际击败／赢取一张卡结算10金币，NPC撤退不计金币及赢卡。小队最多8张，拼点结束后统一整理新卡；商人消费，冒险结束清空金币。</p>');return;}
   if(a==='supply-skip'){feedback.stopAudio();supplyPresentation?.skip();return;}
   if(a==='supply-next'){supplyPresentation?.next();return;}
   if(supplyPresentation)return;

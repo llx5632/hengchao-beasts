@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CARD} from '../dist/data.js';
 import {freshSession} from '../dist/session.js';
 import {loadSession} from '../dist/storage.js';
-import {createAdventure,enterAdventureNode,ADVENTURE_EVENTS,generateAdventureMap,buyAdventureItem,leaveAdventureMerchant,validateAdventureMap} from '../dist/adventure.js';
+import {createAdventure,enterAdventureNode,ADVENTURE_EVENTS,generateAdventureMap,buyAdventureItem,leaveAdventureMerchant,validateAdventureMap} from './helpers/prepared-adventure.mjs';
 const fixture=()=>{const s=freshSession({laboratory:true});const r=createAdventure(s.players[0].cards,s.players[0].cards.slice(0,6).map(c=>c.id),102);r.gold=100;r.team.forEach(c=>{c.hp=20;c.rest=0;});return r;};
 const enter=(r,kind)=>{r.map[0][2].event=kind;return enterAdventureNode(r,'1-2');};
 test('随机事件六类覆盖，开局避开无伤恢复与零金币商人，后续非挑战事件占多数且无招募',()=>{

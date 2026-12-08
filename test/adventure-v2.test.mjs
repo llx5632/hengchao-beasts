@@ -5,7 +5,7 @@ import {freshSession,SAVE_KEY,createLocalMatch} from '../dist/session.js';
 import {loadSession} from '../dist/storage.js';
 import {dispatch,aiAction} from '../dist/engine.js';
 import {teamBattleChoices} from '../dist/adventure-battle.js';
-import {createAdventure,enterAdventureNode,settleAdventureEncounter,takeAdventureCard,takeAdventureReward,teamBonuses,buyAdventureItem,leaveAdventureMerchant,abandonAdventure,generateAdventureMap,validateAdventureMap,awardAdventurePack} from '../dist/adventure.js';
+import {createAdventure,enterAdventureNode,settleAdventureEncounter,takeAdventureCard,takeAdventureReward,teamBonuses,buyAdventureItem,leaveAdventureMerchant,abandonAdventure,generateAdventureMap,validateAdventureMap,awardAdventurePack} from './helpers/prepared-adventure.mjs';
 import {appHarness} from './helpers/app-harness.mjs';
 import {matchFeedback} from '../dist/feedback.js';
 import {skillAvailable} from '../dist/combat.js';
@@ -27,8 +27,8 @@ function select(m,id=teamBattleChoices(m,0)[0]?.id){
 function strike(m){m=structuredClone(m);m.phase='battle-action';m.battle.actor=0;m.battle.hp[1]=1;m.battle.shield[1]=0;return dispatch(m,{type:'attack',player:0,skill:0});}
 function win(run){let m=select(run.match);for(let n=0;n<8&&m.status==='active';n++){m=strike(m);if(m.status==='active')m=select(m);}assert.equal(m.winner,0);run.match=m;return run;}
 
-test('新版普通／精英／终点人数3v2、4v3、6v5，NPC首发和补位不可改序',()=>{
-  for(const [kind,limit,count] of [['battle',3,2],['elite-battle',4,3],['final',6,5]]){
+test('新版普通／精英／终点人数2v3、3v4、5v6，NPC首发和补位不可改序',()=>{
+  for(const [kind,limit,count] of [['battle',2,3],['elite-battle',3,4],['final',5,6]]){
     const r=fresh(kind),m=r.match;assert.equal(r.version,2);assert.equal(m.expedition.limits[0],limit);assert.equal(m.inventories[1].length,count);
     assert.throws(()=>dispatch(m,{type:'select',player:1,ids:[m.expedition.queue[1]]}),/固定顺序/);
     assert.deepEqual(aiAction(m,1,()=>.999).ids,[m.expedition.queue[0]]);
@@ -46,22 +46,22 @@ test('连续击败后存活卡HP、护盾和每战一次状态不刷新，敌方
   const r=fresh();let m=select(r.match);m.battle.hp[0]=21;m.battle.shield[0]=13;m.battle.reviveUsed[0]=true;
   m=strike(m);assert.equal(m.phase,'battle-replace');assert.equal(m.expedition.defeated[1].length,1);
   m=select(m);assert.equal(m.battle.instances[1].id,m.expedition.queue[1]);assert.equal(m.battle.hp[0],21);assert.equal(m.battle.shield[0],13);assert.equal(m.battle.reviveUsed[0],true);assert.equal(m.expedition.units[0].length,1);
-  m=strike(m);assert.equal(m.status,'finished');assert.equal(m.winner,0);
+  m=strike(m);assert.equal(m.status,'active');m=select(m);m=strike(m);assert.equal(m.status,'finished');assert.equal(m.winner,0);
 });
 
-test('三个名额实际全部败北后节点失利，未上场队员保留，小队不随节点清空',()=>{
+test('两个名额实际全部败北后节点失利，未上场队员保留，小队不随节点清空',()=>{
   const r=fresh();let m=select(r.match);
-  for(let i=0;i<3;i++){m=dispatch(m,{type:'surrender',player:0});if(i<2)m=select(m);}
-  assert.equal(m.status,'finished');assert.equal(m.winner,1);assert.equal(m.inventories[0].length,3);assert.equal(m.expedition.units[0].length,3);
-  r.match=m;const next=settleAdventureEncounter(r);assert.equal(next.status,'map');assert.equal(next.team.length,3);assert(next.team.every(c=>c.rest===2));assert.equal(next.gold,0);
+  for(let i=0;i<2;i++){m=dispatch(m,{type:'surrender',player:0});if(i<1)m=select(m);}
+  assert.equal(m.status,'finished');assert.equal(m.winner,1);assert.equal(m.inventories[0].length,4);assert.equal(m.expedition.units[0].length,2);
+  r.match=m;const next=settleAdventureEncounter(r);assert.equal(next.status,'map');assert.equal(next.team.length,4);assert(next.team.every(c=>c.rest===2));assert.equal(next.gold,0);
 });
 
 test('撤退不返还名额、不再上场，NPC撤退不贡献金币或卡牌候选',()=>{
   const r=fresh();let m=select(r.match),escaped=m.battle.instances[1].id;
   m.phase='battle-action';m.battle.actor=1;m.battle.remaining[1]=1;m=dispatch(m,{type:'retreat',player:1});
   assert.equal(m.expedition.escaped[1][0].id,escaped);assert.equal(m.expedition.defeated[1].length,0);
-  m=select(m);m=strike(m);r.match=m;const next=settleAdventureEncounter(r);
-  assert.equal(next.gold,10);assert.equal(next.pendingCards.length,1);assert.notEqual(next.pendingCards[0].id,escaped);
+  m=select(m);m=strike(m);m=select(m);m=strike(m);r.match=m;const next=settleAdventureEncounter(r);
+  assert.equal(next.gold,20);assert.equal(next.pendingCards.length,2);assert.notEqual(next.pendingCards[0].id,escaped);
 });
 
 test('双方持续伤害同时归零仍保卡并补位，不发击败金币',()=>{
@@ -82,12 +82,12 @@ test('实际双生转换共用一个名额，退场后另一形态不能作为�
   m=dispatch(m,{type:'surrender',player:0});assert(!teamBattleChoices(m,0).some(c=>c.id===ids[0]));assert(m.inventories[0].some(c=>c.id===ids[0]));
 });
 
-test('战斗击败两张计20金币，只能选一张；满员替换与拒收不改金币，原对象不突变',()=>{
+test('战斗击败三张计30金币，只能选一张；满员替换与拒收不改金币，原对象不突变',()=>{
   const r=win(fresh('battle',8));const next=settleAdventureEncounter(r),before=structuredClone(next);
-  assert.equal(next.gold,20);assert.equal(next.pendingCards.length,2);assert.equal(next.status,'loot');assert.equal(next.team.length,8);
+  assert.equal(next.gold,30);assert.equal(next.pendingCards.length,3);assert.equal(next.status,'loot');assert.equal(next.team.length,8);
   assert.throws(()=>takeAdventureCard(next,next.pendingCards[0].id),/小队已满/);assert.deepEqual(next,before);
-  const replaced=takeAdventureCard(next,next.pendingCards[0].id,{replaceId:next.team[0].id});assert.equal(replaced.team.length,8);assert.equal(replaced.gold,20);assert.equal(replaced.status,'reward');assert.equal(replaced.pendingCards.length,0);
-  const skipped=takeAdventureCard(next,next.pendingCards[0].id,{skip:true});assert.deepEqual(skipped.team,next.team);assert.equal(skipped.gold,20);assert.throws(()=>settleAdventureEncounter(skipped),/尚未结束/);
+  const replaced=takeAdventureCard(next,next.pendingCards[0].id,{replaceId:next.team[0].id});assert.equal(replaced.team.length,8);assert.equal(replaced.gold,30);assert.equal(replaced.status,'reward');assert.equal(replaced.pendingCards.length,0);
+  const skipped=takeAdventureCard(next,next.pendingCards[0].id,{skip:true});assert.deepEqual(skipped.team,next.team);assert.equal(skipped.gold,30);assert.throws(()=>settleAdventureEncounter(skipped),/尚未结束/);
 });
 
 test('拼点先结失卡再统一整理，按实际赢卡计30金币，不按净差或最终接收数',()=>{
@@ -112,7 +112,7 @@ test('商人库存固定，满员购卡先选替换再扣款，售罄不可重�
 
 test('通关及失败清空可用金币，保留获取记录，通关补给包只入账一次',()=>{
   let r=fresh('final');r.gold=20;r.match.status='finished';r.match.winner=0;r.match.expedition.defeated[1]=r.match.expedition.roster;
-  r=settleAdventureEncounter(r);assert.equal(r.status,'won');assert.equal(r.gold,0);assert.equal(r.endingGold,70);assert.equal(r.goldEarned,50);
+  r=settleAdventureEncounter(r);assert.equal(r.status,'won');assert.equal(r.gold,0);assert.equal(r.endingGold,80);assert.equal(r.goldEarned,60);
   const s=freshSession();s.adventure=r;const awarded=awardAdventurePack(s);assert.equal(awarded.supply.packs,5);assert.equal(awardAdventurePack(awarded).supply.packs,5);
   const active=fresh();active.gold=40;assert.equal(abandonAdventure(active).gold,0);
 });
@@ -130,14 +130,14 @@ test('真实原战斗场景在首发前公开固定队列，禁止把已退场�
 
 test('NPC全部撤退仍只判节点胜利，不产生击败金币或敌卡候选',()=>{
   const r=fresh();let m=select(r.match);
-  for(let i=0;i<2;i++){m.phase='battle-action';m.battle.actor=1;m.battle.remaining[1]=1;m=dispatch(m,{type:'retreat',player:1});if(i===0)m=select(m);}
+  for(let i=0;i<3;i++){m.phase='battle-action';m.battle.actor=1;m.battle.remaining[1]=1;m=dispatch(m,{type:'retreat',player:1});if(i<2)m=select(m);}
   assert.equal(m.winner,0);r.match=m;const settled=settleAdventureEncounter(r);assert.equal(settled.gold,0);assert.equal(settled.status,'reward');assert.equal(settled.pendingCards.length,0);assert.equal(settled.team.length,6);
 });
 
-test('玩家连续三张撤退耗尽名额，其他健康队员不能追加，但队伍完整保留',()=>{
+test('玩家连续两张撤退耗尽名额，其他健康队员不能追加，但队伍完整保留',()=>{
   const r=fresh();let m=select(r.match);
-  for(let i=0;i<3;i++){m.phase='battle-action';m.battle.actor=0;m.battle.remaining[0]=1;m=dispatch(m,{type:'retreat',player:0});if(i<2)m=select(m);}
-  assert.equal(m.winner,1);assert.equal(m.expedition.units[0].length,3);assert.equal(m.inventories[0].length,6);assert.equal(teamBattleChoices(m,0).length,0);
+  for(let i=0;i<2;i++){m.phase='battle-action';m.battle.actor=0;m.battle.remaining[0]=1;m=dispatch(m,{type:'retreat',player:0});if(i<1)m=select(m);}
+  assert.equal(m.winner,1);assert.equal(m.expedition.units[0].length,2);assert.equal(m.inventories[0].length,6);assert.equal(teamBattleChoices(m,0).length,0);
   r.match=m;assert.equal(settleAdventureEncounter(r).status,'map');
 });
 
@@ -160,5 +160,5 @@ test('接战沿用攻击声画且不提前播放赢卡转移，补位亮牌与�
   const r=fresh();let before=select(r.match);before.phase='battle-action';before.battle.actor=0;before.battle.hp[1]=1;let after=dispatch(before,{type:'attack',player:0,skill:0});
   let cues=matchFeedback(before,after);assert(cues.some(c=>c.kind==='hit'));assert(!cues.some(c=>['win','victory'].includes(c.kind)||c.transfer));
   before=dispatch(after,{type:'advance'});after=dispatch(before,aiAction(before,1));assert(matchFeedback(before,after).some(c=>c.kind==='reveal'));
-  before=structuredClone(after);before.phase='battle-action';before.battle.actor=0;before.battle.hp[1]=1;after=dispatch(before,{type:'attack',player:0,skill:0});cues=matchFeedback(before,after);assert.equal(cues.filter(c=>c.kind==='victory').length,1);
+  before=structuredClone(after);before.phase='battle-action';before.battle.actor=0;before.battle.hp[1]=1;after=dispatch(before,{type:'attack',player:0,skill:0});assert.equal(after.status,'active');before=select(after);before.phase='battle-action';before.battle.actor=0;before.battle.hp[1]=1;after=dispatch(before,{type:'attack',player:0,skill:0});cues=matchFeedback(before,after);assert.equal(cues.filter(c=>c.kind==='victory').length,1);
 });

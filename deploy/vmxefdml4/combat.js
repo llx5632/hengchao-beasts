@@ -1,4 +1,5 @@
 import {adventureDamageBonus,adventureAffinity,adventureChangeForm,rememberAdventureHp,adventureFormAvailable} from './adventure-rules.js';
+import {relayBonus,unitKey} from './adventure-upgrades.js';
 import { CARD, TWIN_PARTNERS } from './data.js';
 import { statusFeedback } from './status-feedback.js';
 export function battleEndedBySurrender(m){return Boolean(m.mode==='battle'&&m.status==='finished'&&m.transfers?.some(t=>t.reason==='战斗投降'));}
@@ -147,6 +148,16 @@ export function resolveCombatAction(battle,player,action){
     return damage;
   }
   function outcome(finished=false,winner=null){
+    if(action.type==='attack'&&relayBonus(battle,player,CARD[battle.cards[player]].skills[action.skill])){
+      state.adventure.relayConsumed??=[];state.adventure.relayConsumed.push(unitKey(battle,player));
+    }
+    if(finished&&winner===0&&state.hp[0]>0&&state.hp[1]===0&&action.type!=='surrender'&&state.adventure?.mechanisms?.includes('victory')){
+      const key=unitKey(state,0);state.adventure.victoryUsed??=[];
+      if(!state.adventure.victoryUsed.includes(key)){
+        state.adventure.victoryUsed.push(key);const before=state.hp[0];state.hp[0]=Math.min(CARD[state.cards[0]].hp,before+20);
+        effects.healing+=state.hp[0]-before;changeHP(0,before,'heal');events.push(`胜势回流恢复${state.hp[0]-before}HP`);
+      }
+    }
     const applied=action.type==='attack'&&!effects.directEnded?CARD[battle.cards[player]].skills[action.skill].effect:null;
     const refresh={burn:'burn',weaken:'weaken'}[applied]??null;
     const conditions=[];

@@ -6,6 +6,8 @@ import {createAdventure,availableNodes,adventureHp,enterAdventureNode,takeAdvent
 import {renderRoutePanel,highlightRoute,MAP_ROW_HEIGHT} from './adventure-map-view.js';
 import {supplyPackCount} from './supply.js';
 import {adventureFeedbackCues,createAdventureFeedback,consumeAdventureFeedback} from './adventure-feedback.js';
+import {MECHANISMS,mechanismKey} from './adventure-upgrades.js';
+import {skipAdventureReward} from './adventure.js';
 import {siteLinks} from './site-links.js';
 
 const app=document.querySelector('#app'),dialog=document.querySelector('#card-dialog'),confirm=document.querySelector('#confirm-dialog');
@@ -19,7 +21,7 @@ const button=(label,action,attrs='',classes='')=>btn(label,action,classes,attrs)
 const iconPaths={compass:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2 6-6 2 2-6 6-2Z"/>',cards:'<rect x="7" y="4" width="12" height="16" rx="2"/><path d="M5 17H3V2h12v1m-3 6 2 3-2 3-2-3 2-3Z"/>',battle:'<path d="m5 3 15 15m-1-15L4 18M3 15l6 6m6-6 6 6M5 3l1 5 3-3-4-2Zm14 0-1 5-3-3 4-2Z"/>',point:'<path d="m12 2 10 10-10 10L2 12 10-10Z"/><path d="M8 12h.01M12 8h.01M12 16h.01M16 12h.01" stroke-width="3"/>',elite:'<path d="m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1 3-6Z"/>',event:'<path d="M8 8a4 4 0 1 1 7 3c-2 1-3 2-3 4m0 4h.01"/><circle cx="12" cy="12" r="10"/>',rest:'<path d="M19 3c-1 8-1 12-7 14-3 1-6-1-6-4C5 7 12 7 19 3ZM4 21l9-10"/>',final:'<path d="M5 21V3m0 1c5-4 9 5 15 1v10c-6 4-10-5-15-1"/>',pack:'<path d="m3 7 9-4 9 4-9 4-9-4Zm0 0v11l9 4 9-4V7m-9 4v11m-5-17 10 4"/>',arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',check:'<path d="m5 12 4 4L19 6"/>',potion:'<path d="M9 3h6m-5 0v5L5 17a3 3 0 0 0 3 4h8a3 3 0 0 0 3-4l-5-9V3M7 15h10"/>',shield:'<path d="m12 2 8 4v6c0 5-5 8-8 10-3-2-8-5-8-10V6l8-4Z"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>'};
 const icon=(name,cls='')=>`<svg class="adv-icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${iconPaths[name]??iconPaths.compass}</svg>`;
 const typeIcon=type=>type==='merchant'?'pack':type==='heal'?'rest':type.startsWith('elite')?'elite':type;
-const nodeDescription={battle:'敌方2张 · 最多出战3个单位',point:'5张出战 · 五小局','elite-battle':'敌方3张 · 最多出战4个单位','elite-point':'高阶阵容 · 额外强化',event:'进入后揭晓',heal:'受伤最重队员＋30HP',potion:'疗伤药＋1',merchant:'卡牌 · 疗伤药 · 小队强化',rest:'全队恢复满血',final:'敌方5张 · 通关奖励5包'};
+const nodeDescription={battle:'敌方3张 · 最多出战2个单位',point:'5张出战 · 五小局','elite-battle':'敌方4张 · 最多出战3个单位','elite-point':'高阶阵容 · 额外强化',event:'进入后揭晓',heal:'受伤最重队员＋30HP',potion:'疗伤药＋1',merchant:'卡牌 · 疗伤药 · 小队强化',rest:'全队恢复满血',final:'敌方5张 · 通关奖励5包'};
 
 function commit(candidate,enterScene=false){
   candidate=awardAdventurePack(candidate);
@@ -75,14 +77,15 @@ function mapView(r){
   return `${journeyStatus(r)}${r.lastEvent?`<p class="adv-warning" role="status">${esc(r.lastEvent.text)}</p>`:''}<div class="adv-layout">${renderRoutePanel(r,{previewId:previewNode,expanded:mapExpanded,icon,button,nodeDescription})}<aside class="adv-team-panel"><div class="adv-section-heading"><div><span class="adv-section-label">YOUR COMPANIONS</span><h2>冒险小队 · ${r.team.length}张</h2></div></div>${r.team.length<5?'<p class="adv-warning">小队不足5张，进入拼点将失败。</p>':''}<div class="adv-supplies"><span>${icon('potion')}疗伤药 <b data-potion-count>${r.potions}</b>瓶</span></div>${cardGrid(r.team)}${history(r)}</aside></div>`;
 }
 function history(r){return `<details class="adv-log"><summary>${icon('compass')}查看冒险记录（${r.history.length}）</summary><ol>${r.history.length?r.history.map(t=>`<li>${esc(t)}</li>`).join(''):'<li>从第一条路线开始，留下本次远征的足迹。</li>'}</ol></details>`;}
-function rewardsView(r){return `<section class="adv-reward-heading"><span class="adv-section-label">A REWARD FOR THE JOURNEY</span><h2>挑战成功 · 奖励三选一</h2></section><div class="adv-rewards">${r.offers.map((kind,i)=>{
-  const image=kind.includes('damage')?'battle':kind.includes('shield')?'shield':kind.includes('point')?'point':'potion';
-  return `<section class="adv-reward-card"><div class="adv-reward-index">馈赠 / 0${i+1}</div><span class="adv-reward-icon">${icon(image)}</span><small>${kind.startsWith('relic-')?'全队遗物':kind==='potion'?'冒险物资':'小队强化'}</small><h3>${teamRewardLabel(kind)}</h3>${button(`领取此奖励`,'reward',`data-kind="${kind}"`,'adv-primary')}</section>`;
-}).join('')}</div>`;}
+function upgradeCard(kind,{index=0,shopItem=null}={}){
+  const mechanism=MECHANISMS[mechanismKey(kind)],title=mechanism?.name??teamRewardLabel(kind),closed=shopItem?.closed;
+  return `<article class="adv-reward-card adv-upgrade-card ${closed?'is-closed':''}" data-upgrade="${kind}" ${shopItem?`data-shop-item="${shopItem.id}"`:''}><div class="adv-reward-index">${mechanism?'机制强化':'冒险馈赠'} / 0${index+1}</div><span class="adv-reward-icon">${icon(mechanism?'compass':kind==='potion'?'potion':'shield')}</span><small>${mechanism?.mode??(kind==='potion'?'冒险物资':'全小队')}</small><h3>${esc(title)}</h3><p>${esc(mechanism?.text??REWARD_LABELS[kind]??title)}</p>${shopItem?`<p class="adv-price"><b>${shopItem.price}</b> 金币</p>${button(shopItem.sold?'已购得':closed?'未选择':run().gold<shopItem.price?'金币不足':'购买此强化','buy-item',`data-id="${shopItem.id}" ${shopItem.sold||closed||run().gold<shopItem.price?'disabled':''}`,'adv-primary')}`:button('领取此奖励','reward',`data-kind="${kind}"`,'adv-primary')}</article>`;
+}
+function rewardsView(r){return `<section class="adv-reward-heading"><span class="adv-section-label">CHOOSE YOUR EXPEDITION</span><h2>${r.status==='opening'?'启程强化 · 三选一':'挑战成功 · 奖励三选一'}</h2>${r.status==='reward'&&r.lastSettlement?.bonusGold?`<p>以小博大 · 额外获得${r.lastSettlement.bonusGold}金币</p>`:''}</section><div class="adv-rewards" aria-label="强化三选一">${r.offers.map((kind,i)=>upgradeCard(kind,{index:i})).join('')}</div>${r.status==='reward'?button('放弃本次奖励','skip-reward','','ghost small'):''}`;}
 function endedView(r){return `<section class="adv-ending ${r.status==='won'?'is-victory':''}"><div class="adv-ending-seal">${icon(r.status==='won'?'final':'compass')}</div><span class="adv-section-label">${r.status==='won'?'EXPEDITION COMPLETE':'UNTIL THE NEXT TIDE'}</span><h2>${r.status==='won'?'冒险通关':'冒险结束'}</h2>${r.status==='lost'?`<p>${esc(r.reason)}</p>`:''}<div class="adv-ending-stats"><span><b>${r.floor}</b>走过层数</span><span><b>${r.team.length}</b>归来队员</span><span><b>${r.status==='won'?5:0}</b>通关补给包</span></div>${r.status==='won'?`<p class="adv-earned">通关奖励：5个补给包已入账。</p><div class="adv-clear-actions"><a class="btn adv-primary" href="${supplyURL}">${icon('pack')}立即开启</a>${r.packDeferred?'<p role="status">补给包已保留。</p>':button('稍后开启','defer-pack','','ghost')}</div>`:''}<p class="adv-muted">本次冒险物资不带出。</p>${button(`${icon('compass')}重新选择队伍`,'new','','adv-primary')}</section>${history(r)}`;}
 function walletView(r){
   const b=teamBonuses(r);
-  return `<section class="adv-economy" aria-label="冒险金币与小队强化"><span>冒险金币 <b data-adventure-gold>${r.gold??0}</b><small>累计 ${r.goldEarned??0}</small></span><span>小队容量 <b>${r.team.length} / 8</b></span><span>全队技能强化 <b>＋${b.damage.join(' / ＋')}</b></span><span>护盾 / 拼点HP <b>＋${b.shield} / ＋${b.pointHp}</b></span></section>`;
+  return `<details class="adv-owned-upgrades"><summary>小队机制 · ${r.mechanisms.length}项</summary><div>${r.mechanisms.map(key=>`<p><b>${MECHANISMS[key].name}</b> · ${MECHANISMS[key].text}</p>`).join('')||'<p>尚未选择机制强化</p>'}</div></details><section class="adv-economy" aria-label="冒险金币与小队强化"><span>冒险金币 <b data-adventure-gold>${r.gold??0}</b><small>累计 ${r.goldEarned??0}</small></span><span>小队容量 <b>${r.team.length} / 8</b></span><span>全队技能强化 <b>＋${b.damage.join(' / ＋')}</b></span><span>护盾 / 拼点HP <b>＋${b.shield} / ＋${b.pointHp}</b></span></section>`;
 }
 function replacePicker(r,prefix,id){
   return r.team.length>=8?`<label class="adv-replace-picker">冒险小队已满（8／8），选择替换队员<select id="${prefix}-${esc(id)}"><option value="">请选择，取消则保留原小队</option>${r.team.map(c=>`<option value="${esc(c.id)}">${CARD[c.cardId].name} · HP ${adventureHp(c)}/${CARD[c.cardId].hp} · 休息${c.rest}/2</option>`).join('')}</select></label>`:'';
@@ -94,11 +97,10 @@ function lootView(r){
   return `<section class="adv-panel"><span class="adv-section-label">COMPANIONS FOR THE JOURNEY</span><h2>${r.lootKind==='choice'?'从击败的敌卡中选择1张':'整理本场赢得的新卡'}</h2>${r.lastSettlement?`<p class="adv-settlement" role="status">本节点获得 ${r.lastSettlement.earnedGold} 金币。</p>`:''}<div class="adv-market-grid">${r.pendingCards.map(c=>`<article class="adv-market-card">${newCardPreview(c)}${replacePicker(r,'loot-replace',c.id)}${button(r.team.length>=8?'替换并领取新卡':'领取此卡','claim-card',`data-id="${esc(c.id)}"`,'adv-primary')}${r.lootKind==='all'?button('放弃这张新卡','skip-card',`data-id="${esc(c.id)}"`,'ghost'):''}</article>`).join('')}</div>${r.lootKind==='choice'?button('放弃本次赢卡','skip-card',`data-id="${esc(r.pendingCards[0].id)}"`,'ghost'):''}</section>`;
 }
 function merchantView(r){
-  const b=teamBonuses(r),upgradeFull=kind=>kind==='shield'?b.shield>=30:kind==='point'?b.pointHp>=30:b.damage[Number(kind.at(-1))]>=15;
-  return `<section class="adv-panel"><span class="adv-section-label">TRADER ON THE TIDE</span><h2>${r.node.fromEvent?'偶遇行商':'路线商人'}</h2><div class="adv-market-grid">${r.shop.map(item=>{
-    const disabled=item.sold||r.gold<item.price||item.type==='upgrade'&&upgradeFull(item.kind),label=item.type==='card'?CARD[item.cardId].name:item.type==='potion'?'疗伤药':teamRewardLabel(item.kind);
-    return `<article class="adv-market-card ${item.sold?'is-sold':''}" data-shop-item="${item.id}">${item.type==='card'?newCardPreview(item):`<span class="adv-market-icon">${icon(item.type==='potion'?'potion':'shield')}</span><h3>${label}</h3><p>${item.type==='potion'?'单卡恢复30HP':'小队强化'}</p>`}<p class="adv-price"><b>${item.price}</b> 金币${item.sold?' · 已售出':''}</p>${item.type==='card'&&!item.sold?replacePicker(r,'shop-replace',item.id):''}${button(item.sold?'已售出':r.gold<item.price?'金币不足':item.type==='upgrade'&&upgradeFull(item.kind)?'强化已满':'购买 '+label,'buy-item',`data-id="${item.id}" ${disabled?'disabled':''}`,'adv-primary')}</article>`;
-  }).join('')}</div><div class="adv-market-exit">${button('离开商人并继续路线','leave-merchant','','adv-primary')}<p>离开后不可返回</p></div></section>${history(r)}`;
+  return `<section class="adv-panel"><span class="adv-section-label">TRADER ON THE TIDE</span><h2>${r.node.fromEvent?'偶遇行商':'路线商人'}</h2><div class="adv-market-grid">${r.shop.filter(item=>item.type!=='upgrade').map(item=>{
+    const disabled=item.sold||r.gold<item.price,label=item.type==='card'?CARD[item.cardId].name:'疗伤药';
+    return `<article class="adv-market-card ${item.sold?'is-sold':''}" data-shop-item="${item.id}">${item.type==='card'?newCardPreview(item):`<span class="adv-market-icon">${icon('potion')}</span><h3>${label}</h3><p>${'单卡恢复30HP'}</p>`}<p class="adv-price"><b>${item.price}</b> 金币${item.sold?' · 已售出':''}</p>${item.type==='card'&&!item.sold?replacePicker(r,'shop-replace',item.id):''}${button(item.sold?'已售出':r.gold<item.price?'金币不足':'购买 '+label,'buy-item',`data-id="${item.id}" ${disabled?'disabled':''}`,'adv-primary')}</article>`;
+  }).join('')}</div><h3>小队强化 · 本店三选一</h3><div class="adv-rewards" aria-label="商人强化三选一">${r.shop.filter(i=>i.type==='upgrade').map((item,i)=>upgradeCard(item.kind,{index:i,shopItem:item})).join('')}</div><div class="adv-market-exit">${button('离开商人并继续路线','leave-merchant','','adv-primary')}<p>离开后不可返回</p></div></section>${history(r)}`;
 }
 function bonusView(r){return (r?.bonusRewards??[]).filter(b=>b.status==='pending').map(b=>`<section class="adv-story-card" data-bonus-node="${b.nodeId}" role="region" aria-label="待领取补给包"><div class="adv-story-symbol">${icon('pack')}</div><h2>发现补给包</h2><p>补给包 ×1，待领取</p>${button('领取1个补给包','claim-bonus',`data-id="${b.nodeId}"`,'adv-primary')}</section>`).join('');}
 function content(){
@@ -106,12 +108,12 @@ function content(){
   if(r.status==='map')return mapView(r);
   if(r.status==='encounter')return `${journeyStatus(r)}<section class="adv-story-card adv-resume"><div class="adv-story-symbol">${icon(typeIcon(r.node.type))}</div><span class="adv-section-label">第${r.node.floor}层 · ${NODE_LABELS[r.node.type]}</span><h2>${r.match.status==='finished'?'挑战已结束':'继续挑战'}</h2><a class="btn adv-primary" href="${links.encounter}">${icon('compass')}继续节点挑战${icon('arrow')}</a></section>`;
 
-  if(r.status==='reward')return rewardsView(r);
+  if(r.status==='opening'||r.status==='reward')return rewardsView(r);
   if(r.status==='loot')return lootView(r);
   if(r.status==='merchant')return merchantView(r);
   return endedView(r);
 }
-function rules(){return `<details class="adv-rules" id="adventure-rules"><summary>${icon('compass')}<span>冒险规则<small>按需查看</small></span><span class="adv-rules-plus">＋</span></summary><div class="adv-rule-grid"><section><b>01</b><h3>小队与胜负</h3><p>6张起步、小队最多8张；满员可替换或拒收。普通／精英／终点最多投入3／4／6个单位，对手2／3／5张且顺序公开固定。普通／精英失利只移除本次小队实际输掉的卡；小队不足5张时再遇拼点才失败。途中卡不带出，通关获得5包，每包一次现有抽取。</p></section><section><b>02</b><h3>伤势与休息</h3><p>节点结束后临时状态清空，伤势保留。每张卡连续两次不参与战斗，第三次可满血出场；参加拼点也算休息。双生和进化只检查本次小队，关联伤势不会因转换清空。</p></section><section><b>03</b><h3>十二层路线</h3><p>只沿线逐层前进，精英与拼点不设总次数上限，同类挑战最多连续3次，挑战、拼点与补给分支各有取舍。中途恢复不保证每条路线可达，第11层固定全队恢复，第12层为终点挑战。</p></section><section><b>04</b><h3>挑战强度</h3><p>AI高难度；克制使技能直接伤害×1.5。精英战斗护盾20、技能直接伤害＋5；精英拼点最大HP比较值＋20。终点为5张高阶卡接战。每实际击败／赢取一张卡获得10金币，NPC撤退不计金币及赢卡；商人出售卡牌、药水与小队强化。数值为可调试玩参数。</p></section></div></details>`;}
+function rules(){return `<details class="adv-rules" id="adventure-rules"><summary>${icon('compass')}<span>冒险规则<small>按需查看</small></span><span class="adv-rules-plus">＋</span></summary><div class="adv-rule-grid"><section><b>01</b><h3>小队与胜负</h3><p>6张起步、小队最多8张；满员可替换或拒收。普通／精英／终点最多投入2／3／5个单位，对手3／4／6张且顺序公开固定。普通／精英失利只移除本次小队实际输掉的卡；小队不足5张时再遇拼点才失败。途中卡不带出，通关获得5包，每包一次现有抽取。</p></section><section><b>02</b><h3>伤势与休息</h3><p>节点结束后临时状态清空，伤势保留。每张卡连续两次不参与战斗，第三次可满血出场；参加拼点也算休息。双生和进化只检查本次小队，关联伤势不会因转换清空。</p></section><section><b>03</b><h3>十二层路线</h3><p>只沿线逐层前进，精英与拼点不设总次数上限，同类挑战最多连续3次，挑战、拼点与补给分支各有取舍。中途恢复不保证每条路线可达，第11层固定全队恢复，第12层为终点挑战。</p></section><section><b>04</b><h3>挑战强度</h3><p>AI高难度；克制使技能直接伤害×1.5。精英战斗护盾10；精英拼点最大HP比较值＋20。终点为6张高阶卡接战。每实际击败／赢取一张卡获得10金币，NPC撤退不计金币及赢卡；商人出售卡牌、药水与小队强化。数值为可调试玩参数。</p></section></div></details>`;}
 function render(){
   journeyFeedback.clear();
   const oldScroll=document.querySelector('.adv-map-scroll')?.scrollTop??0,r=run(),moved=r?.position!==lastPosition;
@@ -153,6 +155,7 @@ document.addEventListener('click',event=>{
     if(a==='buy-item'){update(buyAdventureItem(r,control.dataset.id,document.querySelector(`#shop-replace-${control.dataset.id}`)?.value||null));return;}
     if(a==='leave-merchant'){update(leaveAdventureMerchant(r));return;}
     if(a==='claim-bonus'){commit(claimAdventureBonus(store,control.dataset.id));return;}
+    if(a==='skip-reward'){update(skipAdventureReward(r));return;}
     if(a==='reward'){const kind=control.dataset.kind;update(takeAdventureReward(r,kind));document.querySelector('#adventure-journey')?.scrollIntoView({block:'start'});return;}
     if(a==='potion'){update(useAdventurePotion(r,control.dataset.id));return;}
     if(a==='new'){if(r.bonusRewards?.some(b=>b.status==='pending'))throw new Error('请先领取待领取的补给包。');draft=[];element='全部';query='';commit({...store,adventure:null});document.querySelector('#adventure-preparation')?.scrollIntoView({block:'start'});return;}

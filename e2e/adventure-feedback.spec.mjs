@@ -63,7 +63,7 @@ test('购买成功后金币递减与售出提示同步，交易刷新不重复',
 
 test('节点结算金币与发现补给跨页一次呈现，补给须手动领取',async({page},info)=>{
   const s=winning(fixture('battle',true));await scene(page,s);await page.getByRole('button',{name:'结算节点并返回路线'}).click();
-  await expect(page.locator('[data-adventure-fx="coins"]')).toContainText('金币 ＋20');await expect(page).toHaveURL(/adventure\.html$/);
+  await expect(page.locator('[data-adventure-fx="coins"]')).toContainText('金币 ＋30');await expect(page).toHaveURL(/adventure\.html$/);
   const box=page.getByRole('region',{name:'待领取补给包'});await expect(box).toBeVisible();await expect(box).not.toContainText(/完美|50%/);
   await expect(page.locator('[data-adventure-fx="pack-found"]')).toBeVisible();expect((await saved(page)).supply.packs).toBe(0);await screenshot(page,'bonus',info);
   const before=await sounds(page);await loadedImages(page);await page.reload();await expect(page.locator('[data-adventure-fx]')).toHaveCount(0);expect(await sounds(page)).toEqual(before);

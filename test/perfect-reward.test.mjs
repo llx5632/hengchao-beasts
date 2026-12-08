@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {freshSession} from '../dist/session.js';
-import {createAdventure,enterAdventureNode,settleAdventureEncounter,perfectAdventureVictory,claimAdventureBonus,awardAdventurePack} from '../dist/adventure.js';
+import {createAdventure,enterAdventureNode,settleAdventureEncounter,perfectAdventureVictory,claimAdventureBonus,awardAdventurePack} from './helpers/prepared-adventure.mjs';
 import {dispatch,aiAction} from '../dist/engine.js';
 import {lastAdventureOpponent} from './helpers/adventure-fixture.mjs';
 function fixture(seed=102){const s=freshSession({laboratory:true});s.adventure=createAdventure(s.players[0].cards,s.players[0].cards.slice(0,6).map(c=>c.id),seed);s.adventure=enterAdventureNode(s.adventure,'1-0');let m=lastAdventureOpponent(s.adventure.match,{dispatch,aiAction});m.phase='battle-action';m.battle.actor=0;m.battle.hp[1]=1;m.battle.shield[1]=0;s.adventure.match=dispatch(m,{type:'attack',player:0,skill:0});return s;}

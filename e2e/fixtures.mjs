@@ -9,7 +9,8 @@ const deployed=new URL(`../deploy/${version}/`,import.meta.url);
 export const {freshSession,SAVE_KEY,createLocalMatch}=await import(new URL('session.js',deployed));
 export const {dispatch,aiAction}=await import(new URL('engine.js',deployed));
 export const {CARDS,CARD}=await import(new URL('data.js',deployed));
-export const adventure=await import(new URL('adventure.js',deployed));
+export const rawAdventure=await import(new URL('adventure.js',deployed));
+export const adventure={...rawAdventure,createAdventure(...args){const r=rawAdventure.createAdventure(...args);r.status='map';r.offers=[];return r;}};
 
 export const test=base.extend({
   page:async({page},use)=>{

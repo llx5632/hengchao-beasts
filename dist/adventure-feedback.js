@@ -1,5 +1,6 @@
 import {CARD} from './data.js';
 import {adventureHp,NODE_LABELS} from './adventure.js';
+import {MECHANISMS} from './adventure-upgrades.js';
 
 // Presentation receipts never change game state, rewards or save compatibility.
 const RECEIPT='hengchao-adventure-feedback';
@@ -7,6 +8,8 @@ export function adventureFeedbackCues(before,after){
   const a=before?.adventure,b=after?.adventure;
   if(!a||!b||a.id!==b.id)return [];
   const cues=[];
+  const gained=(b.mechanisms??[]).filter(key=>!a.mechanisms?.includes(key));
+  if(gained.length)cues.push({kind:'upgrade',name:MECHANISMS[gained[0]].name});
   if(b.node?.id&&a.node?.id!==b.node.id){
     cues.push({kind:'route',from:a.position,to:b.node.id});
     if(b.node.fromEvent)cues.push({kind:'event',nodeId:b.node.id,type:b.node.type});
@@ -61,6 +64,7 @@ export function consumeAdventureFeedback(session,storage,now=Date.now()){
 
 // Short original synthesized cues. The same samples can be rendered offline for QA.
 export const ADVENTURE_SOUND_NOTES={
+  upgrade:[[0,440,.1],[.1,660,.18]],
   route:[[0,196,.09],[.1,294,.1]],event:[[0,523,.12],[.12,784,.2]],
   'relay-out':[[0,185,.12],[.08,123,.15]],'relay-in':[[0,294,.08],[.08,440,.12]],
   heal:[[0,392,.2],[.1,494,.22],[.2,587,.26]],rest:[[0,330,.14]],potion:[[0,440,.1],[.09,660,.15]],
@@ -149,7 +153,8 @@ export function createAdventureFeedback(root,getSettings,doc=globalThis.document
     const played=new Set();
     for(const cue of cues){
       if(audible&&!played.has(cue.kind)&&(!cues.some(c=>c.kind==='clear')||cue.kind==='clear')){sound(cue.kind,Math.min(3,played.size)*.1);played.add(cue.kind);}
-      if(cue.kind==='route'){
+      if(cue.kind==='upgrade'){badge('upgrade',`已获得 · ${cue.name}`,'✦');
+      }else if(cue.kind==='route'){
         const to=find('.adv-node',cue.to,'data-id'),from=find('.adv-node',cue.from,'data-id');highlight(to);
         highlight(find('[data-edge]',`${cue.from}>${cue.to}`,'data-edge'));
         if(to&&!reduced()){
