@@ -117,7 +117,7 @@ test('节点奖励只取一次，强化封顶且只写冒险卡；药品只在�
   const defs=structuredClone(CARDS);let r=fresh();r.status='reward';r.offers=['damage0','shield','point'];
   const id=r.team[0].id;r.boosts.damage[0]=10;r=takeAdventureReward(r,'damage0',id);assert.equal(r.boosts.damage[0],15);
   assert.throws(()=>takeAdventureReward(r,'shield',id),/本次提供/);
-  r.potions=1;r.team[0].hp=20;r.team[0].rest=0;r=useAdventurePotion(r,id);assert.equal(r.team[0].hp,50);assert.equal(r.potions,0);
+  const healAmount=Math.ceil(CARD[r.team[0].cardId].hp*0.4);r.potions=1;r.team[0].hp=20;r.team[0].rest=0;r=useAdventurePotion(r,id);assert.equal(r.team[0].hp,Math.min(CARD[r.team[0].cardId].hp,20+healAmount));assert.equal(r.potions,0);
   assert.throws(()=>useAdventurePotion(r,id),/不能使用/);assert.deepEqual(CARDS,defs);
 });
 test('精英buff不随赢卡转移，新获冒险副本满血，没有强化',()=>{

@@ -5,6 +5,7 @@ import {createAdventure,enterAdventureNode,useAdventurePotion,buyAdventureItem,c
 import {adventureFeedbackCues,relayFeedbackCues,rememberAdventureFeedback,consumeAdventureFeedback,ADVENTURE_SOUND_NOTES,adventureSoundSamples,adventureTransitionDuration} from '../dist/adventure-feedback.js';
 import {readyAdventurePair} from './helpers/adventure-fixture.mjs';
 import {dispatch,aiAction} from '../dist/engine.js';
+import {CARD} from '../dist/data.js';
 
 function session(){const s=freshSession({laboratory:true});s.adventure=createAdventure(s.players[0].cards,s.players[0].cards.slice(0,6).map(c=>c.id),102);return s;}
 const next=(s,r)=>({...s,adventure:r});
@@ -23,7 +24,7 @@ test('随机事件揭晓对应真实类型，一次推进只产生一次翻面',
 test('疗伤表现使用实际HP增量，连续休息满两次同样反馈有效恢复',()=>{
   const s=session();s.adventure.team[0].hp=20;s.adventure.team[0].rest=0;s.adventure.potions=1;
   const after=next(s,useAdventurePotion(s.adventure,s.adventure.team[0].id));
-  const cue=adventureFeedbackCues(s,after)[0];assert.equal(cue.kind,'heal');assert.equal(cue.members[0].to-cue.members[0].from,30);
+  const cue=adventureFeedbackCues(s,after)[0];assert.equal(cue.kind,'heal');assert.equal(cue.members[0].to-cue.members[0].from,Math.min(CARD[s.adventure.team[0].cardId].hp-20,Math.ceil(CARD[s.adventure.team[0].cardId].hp*.4)));
   const rested=structuredClone(s);rested.adventure.team[0].rest=2;
   assert.equal(adventureFeedbackCues(s,rested)[0].kind,'heal');
   const full=structuredClone(s);full.adventure.team[0].rest=1;

@@ -1,4 +1,4 @@
-import {adventurePointCard} from './adventure-rules.js';
+import {adventurePointCard,adventurePointMultiplier} from './adventure-rules.js';
 import {RULES_REVISION} from './match-rules.js';
 import {teamBattleChoices,teamFormAvailable,prepareTeamBattle,syncTeamBattle,finishTeamClash} from './adventure-battle.js';
 import { CARD, TWIN_PARTNERS, BEATS, METRICS, POINT_NUMBERS, pointMetricIndex } from './data.js';
@@ -91,7 +91,7 @@ function resolveDecisions(m,rng) {
 }
 function resolvePoint(m) {
   const sum=m.picks[0]+m.picks[1], metric=pointMetricIndex(sum);
-  const values=metric===null ? null : m.point.cards.map((c,p) => METRICS[metric].read(adventurePointCard(m,c,p)));
+  const values=metric===null ? null : m.point.cards.map((c,p) => METRICS[metric].read(adventurePointCard(m,c,p))*adventurePointMultiplier(m,p));
   const comparison={kind:metric===null?'double-zero':'metric',numbers:[...m.picks],sum,metric,values};
   m.point.comparisons.push(comparison);
   m.pointHistory.push([...m.picks]);

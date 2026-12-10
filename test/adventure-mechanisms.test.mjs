@@ -6,7 +6,7 @@ import {createAdventure,enterAdventureNode,takeAdventureReward,skipAdventureRewa
 import {dispatch,aiAction} from '../dist/engine.js';
 import {resolveCombatAction} from '../dist/combat.js';
 import {MECHANISMS} from '../dist/adventure-upgrades.js';
-import {adventurePointCard} from '../dist/adventure-rules.js';
+import {adventurePointCard,adventurePointMultiplier} from '../dist/adventure-rules.js';
 import {readyAdventurePair} from './helpers/adventure-fixture.mjs';
 const engine={dispatch,aiAction};
 function initial(){const cards=freshSession({laboratory:true}).players[0].cards;return createAdventure(cards,cards.slice(0,6).map(c=>c.id),102);}
@@ -38,17 +38,20 @@ test('接力只有替补首次伤害技能加25，护盾全挡也消费，预览
 test('接力触发后换NPC不刷新，最多两个玩家单位对三名NPC',()=>{
  let m=battle(['relay']).match;m=dispatch(m,{type:'surrender',player:0});m=readyAdventurePair(m,engine);m=attack(m,{kill:true});const used=[...m.battle.adventure.relayConsumed];m=readyAdventurePair(m,engine);assert.deepEqual(m.battle.adventure.relayConsumed,used);assert.equal(m.expedition.limits[0],2);assert.equal(m.expedition.roster.length,3);
 });
-test('胜势回血每单位只触发一次，跨NPC保留并记录实际HP',()=>{
- let m=battle(['victory']).match;m.battle.hp[0]=20;m=attack(m,{kill:true});assert.equal(m.battle.hp[0],40);assert.equal(m.battle.adventure.memory[m.battle.instances[0].id],40);m=readyAdventurePair(m,engine);m.battle.hp[0]=15;m=attack(m,{kill:true});assert.equal(m.battle.hp[0],15);
+test('胜势回流按最大HP的20%恢复，每单位只触发一次且跨NPC保留',()=>{
+ let m=battle(['victory']).match;m.battle.hp[0]=20;const heal=Math.ceil(CARD[m.battle.cards[0]].hp*.2);m=attack(m,{kill:true});assert.equal(m.battle.hp[0],20+heal);assert.equal(m.battle.adventure.memory[m.battle.instances[0].id],20+heal);m=readyAdventurePair(m,engine);m.battle.hp[0]=15;m=attack(m,{kill:true});assert.equal(m.battle.hp[0],15);
 });
 test('满血击败也消耗胜势次数，NPC成功撤退不回血',()=>{
  let m=battle(['victory']).match;m=attack(m,{kill:true});assert.equal(m.battle.adventure.victoryUsed.length,1);m=readyAdventurePair(m,engine);m.battle.hp[0]=10;m.phase='battle-action';m.battle.actor=1;m.battle.remaining[1]=1;m=dispatch(m,{type:'retreat',player:1});assert.equal(m.battle.hp[0],10);
 });
-test('行军药箱30+15，选择最低比例的其他伤员，满血目标不消耗药水',()=>{
- const r=run(['kit']);r.potions=1;r.team.forEach(c=>c.rest=0);r.team[0].hp=10;r.team[1].hp=1;r.team[2].hp=10;const next=useAdventurePotion(r,r.team[0].id);assert.equal(next.team[0].hp,40);assert.equal(next.team[1].hp,16);assert.equal(next.team[2].hp,10);assert.equal(next.potions,0);assert.equal(r.potions,1);const full=run(['kit']);full.potions=1;assert.throws(()=>useAdventurePotion(full,full.team[0].id));
+test('行军药箱治疗主目标60%最大HP并为最低比例伤员治疗30%，满血目标不消耗药水',()=>{
+ const r=run(['kit']);r.potions=1;r.team.forEach(c=>c.rest=0);r.team[0].hp=10;r.team[1].hp=1;r.team[2].hp=10;const next=useAdventurePotion(r,r.team[0].id);assert.equal(next.team[0].hp,Math.min(CARD[r.team[0].cardId].hp,10+Math.ceil(CARD[r.team[0].cardId].hp*.6)));assert.equal(next.team[1].hp,Math.min(CARD[r.team[1].cardId].hp,1+Math.ceil(CARD[r.team[1].cardId].hp*.3)));assert.equal(next.team[2].hp,10);assert.equal(next.potions,0);assert.equal(r.potions,1);const full=run(['kit']);full.potions=1;assert.throws(()=>useAdventurePotion(full,full.team[0].id));
 });
 test('以小博大只看最终实际赢卡，平手尝试与同卡跳过不额外发奖',()=>{
- const r=run(['wager']);r.map[0][0].type='point';const next=enterAdventureNode(r,'1-0'),m=next.match;const won=m.inventories[1][0];m.inventories[0].push(won);m.transfers=[{from:1,to:0,...won}];m.rounds=[{kind:'win',winner:0,comparison:{numbers:[1,3]}},{kind:'skip',winner:null},{kind:'win',winner:1,comparison:{numbers:[0,6]}}];m.status='finished';m.winner=0;const settled=settleAdventureEncounter(next);assert.equal(settled.gold,20);assert.equal(settled.lastSettlement.bonusGold,10);assert.equal(settled.lastSettlement.cardCount,1);assert.equal(settled.lastSettlement.earnedGold,20);
+ const r=run(['wager','savings']);r.gold=45;r.map[0][0].type='point';const next=enterAdventureNode(r,'1-0'),m=next.match;const won=m.inventories[1][0];m.inventories[0].push(won);m.transfers=[{from:1,to:0,...won}];m.rounds=[{kind:'win',winner:0,comparison:{numbers:[1,3]}},{kind:'skip',winner:null},{kind:'win',winner:1,comparison:{numbers:[0,6]}}];m.status='finished';m.winner=0;const settled=settleAdventureEncounter(next);assert.equal(settled.gold,75);assert.equal(settled.lastSettlement.bonusGold,20);assert.equal(settled.lastSettlement.cardCount,1);assert.equal(settled.lastSettlement.earnedGold,30);
+});
+test('行商凭券对本店后续所有商品持续减10金币',()=>{
+ const r=run(['voucher']);r.map[0][0].type='merchant';r.gold=100;const shop=enterAdventureNode(r,'1-0'),potion=shop.shop.find(i=>i.type==='potion'),before=shop.gold;const next=buyAdventureItem(shop,potion.id);assert.equal(next.gold,before-Math.max(0,potion.price-10));assert.equal(next.shopDiscount,undefined);assert.equal(shop.gold,before);
 });
 test('商人三选一公开标价，余额不足无变化，购得后其他强化关闭且不能再买',()=>{
  const r=run();r.map[0][0].type='merchant';const shop=enterAdventureNode(r,'1-0'),items=shop.shop.filter(i=>i.type==='upgrade');assert.equal(items.length,3);assert.throws(()=>buyAdventureItem(shop,items[0].id));shop.gold=100;
@@ -58,9 +61,9 @@ test('商人三选一公开标价，余额不足无变化，购得后其他强�
 test('五项新增强化进入候选池且机制文本完整',()=>{
  for(const key of ['voucher','savings','supply','reserve','decider']){assert(MECHANISMS[key]);assert.equal(typeof MECHANISMS[key].text,'string');}
 });
-test('第五小局决胜筹码只给我方增加20点比较值',()=>{
+test('第五小局决胜筹码将我方所有比较值乘以1.2',()=>{
  const r=run(['decider']);const match={adventure:{mechanisms:r.mechanisms,profiles:{},teamPointHp:[0,0]},rounds:Array.from({length:4},()=>({kind:'win'}))};const instance={cardId:r.team[0].cardId,id:r.team[0].id};
- assert.equal(adventurePointCard(match,instance,0).hp,CARD[instance.cardId].hp+20);assert.equal(adventurePointCard(match,{cardId:r.team[1].cardId,id:r.team[1].id},1).hp,CARD[r.team[1].cardId].hp);
+ assert.equal(adventurePointCard(match,instance,0).hp,CARD[instance.cardId].hp);assert.equal(adventurePointMultiplier(match,0),1.2);assert.equal(adventurePointMultiplier(match,1),1);match.rounds.push({kind:'win'});assert.equal(adventurePointMultiplier(match,0),1);
 });
 test('双生转换继续使用同一接力触发记录，另一形态不能再领25伤害',()=>{
  const inventory=freshSession({laboratory:true}).players[0].cards,first=Object.keys(TWIN_PARTNERS)[0],partner=TWIN_PARTNERS[first];
@@ -74,5 +77,5 @@ test('双方持续伤害同时归零时胜势不复活，也不发击败收益',
 });
 test('失败撤退的行动末实际击败敌人仍触发胜势，不能与成功撤退混淆',()=>{
  let m=battle(['victory']).match;m.phase='battle-action';m.battle.actor=1;m.battle.hp=[20,5];m.battle.burn[1]=1;m.battle.remaining[1]=3;
- m=dispatch(m,{type:'retreat',player:1});assert.equal(m.battle.hp[0],40);assert.equal(m.expedition.defeated[1].length,1);assert.equal(m.expedition.escaped[1].length,0);
+ m=dispatch(m,{type:'retreat',player:1});assert.equal(m.battle.hp[0],20+Math.ceil(CARD[m.battle.cards[0]].hp*.2));assert.equal(m.expedition.defeated[1].length,1);assert.equal(m.expedition.escaped[1].length,0);
 });

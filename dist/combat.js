@@ -154,7 +154,7 @@ export function resolveCombatAction(battle,player,action){
     if(finished&&winner===0&&state.hp[0]>0&&state.hp[1]===0&&action.type!=='surrender'&&state.adventure?.mechanisms?.includes('victory')){
       const key=unitKey(state,0);state.adventure.victoryUsed??=[];
       if(!state.adventure.victoryUsed.includes(key)){
-        state.adventure.victoryUsed.push(key);const before=state.hp[0];state.hp[0]=Math.min(CARD[state.cards[0]].hp,before+20);
+        state.adventure.victoryUsed.push(key);const before=state.hp[0],healing=Math.ceil(CARD[state.cards[0]].hp*0.2);state.hp[0]=Math.min(CARD[state.cards[0]].hp,before+healing);
         effects.healing+=state.hp[0]-before;changeHP(0,before,'heal');events.push(`胜势回流恢复${state.hp[0]-before}HP`);
       }
     }
