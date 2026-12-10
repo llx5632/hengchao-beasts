@@ -5,6 +5,8 @@ import {CARD,TWIN_PARTNERS} from '../dist/data.js';
 import {createAdventure,enterAdventureNode,takeAdventureReward,skipAdventureReward,availableNodes,teamBonuses,rewardOffers,buyAdventureItem,useAdventurePotion,settleAdventureEncounter,takeAdventureCard} from '../dist/adventure.js';
 import {dispatch,aiAction} from '../dist/engine.js';
 import {resolveCombatAction} from '../dist/combat.js';
+import {MECHANISMS} from '../dist/adventure-upgrades.js';
+import {adventurePointCard} from '../dist/adventure-rules.js';
 import {readyAdventurePair} from './helpers/adventure-fixture.mjs';
 const engine={dispatch,aiAction};
 function initial(){const cards=freshSession({laboratory:true}).players[0].cards;return createAdventure(cards,cards.slice(0,6).map(c=>c.id),102);}
@@ -19,7 +21,7 @@ test('普通、精英奖励混合机制与数值，已有机制不再出现，�
  for(const type of ['battle','elite-battle']){const r=run(['relay']);r.node={type,floor:2,column:0};const offers=rewardOffers(r);assert.equal(offers.length,3);assert(!offers.includes('mechanism-relay'));assert.equal(offers.filter(k=>k.startsWith('mechanism-')).length,type==='battle'?1:2);assert.deepEqual(rewardOffers(JSON.parse(JSON.stringify(r))),offers);}
 });
 test('奖励不足三张时补药水，允许放弃且不改变强化或资源',()=>{
- const r=run(['relay','victory','light','wager','kit']);r.boosts={damage:[15,15],shield:30,pointHp:30};r.node={type:'battle',floor:2,column:0};r.offers=rewardOffers(r);r.status='reward';assert.deepEqual(r.offers,['potion','potion','potion']);const next=skipAdventureReward(r);assert.equal(next.status,'map');assert.deepEqual(next.mechanisms,r.mechanisms);assert.equal(next.potions,r.potions);
+ const r=run(['relay','victory','light','wager','kit','voucher','savings','supply','reserve','decider']);r.boosts={damage:[15,15],shield:30,pointHp:30};r.node={type:'battle',floor:2,column:0};r.offers=rewardOffers(r);r.status='reward';assert.deepEqual(r.offers,['potion','potion','potion']);const next=skipAdventureReward(r);assert.equal(next.status,'map');assert.deepEqual(next.mechanisms,r.mechanisms);assert.equal(next.potions,r.potions);
 });
 test('轻装强化不挤占数值上限，六张生效七张失效，下一节点重新判定',()=>{
  const r=run(['light']);r.boosts={damage:[15,15],shield:30,pointHp:30};assert.deepEqual(teamBonuses(r),{damage:[25,25],shield:40,pointHp:50});const entered=enterAdventureNode(r,'1-0');const profile=entered.match.adventure.profiles[r.team[0].id];assert.equal(profile.damage[0],25);
@@ -51,6 +53,14 @@ test('以小博大只看最终实际赢卡，平手尝试与同卡跳过不额�
 test('商人三选一公开标价，余额不足无变化，购得后其他强化关闭且不能再买',()=>{
  const r=run();r.map[0][0].type='merchant';const shop=enterAdventureNode(r,'1-0'),items=shop.shop.filter(i=>i.type==='upgrade');assert.equal(items.length,3);assert.throws(()=>buyAdventureItem(shop,items[0].id));shop.gold=100;
  const next=buyAdventureItem(shop,items[0].id);assert.equal(next.gold,100-items[0].price);assert(next.shop.filter(i=>i.type==='upgrade'&&i.id!==items[0].id).every(i=>i.closed));assert.throws(()=>buyAdventureItem(next,items[1].id));const potion=next.shop.find(i=>i.type==='potion');assert.equal(buyAdventureItem(next,potion.id).potions,1);assert.deepEqual(shop.shop,JSON.parse(JSON.stringify(shop)).shop);
+});
+
+test('五项新增强化进入候选池且机制文本完整',()=>{
+ for(const key of ['voucher','savings','supply','reserve','decider']){assert(MECHANISMS[key]);assert.equal(typeof MECHANISMS[key].text,'string');}
+});
+test('第五小局决胜筹码只给我方增加20点比较值',()=>{
+ const r=run(['decider']);const match={adventure:{mechanisms:r.mechanisms,profiles:{},teamPointHp:[0,0]},rounds:Array.from({length:4},()=>({kind:'win'}))};const instance={cardId:r.team[0].cardId,id:r.team[0].id};
+ assert.equal(adventurePointCard(match,instance,0).hp,CARD[instance.cardId].hp+20);assert.equal(adventurePointCard(match,{cardId:r.team[1].cardId,id:r.team[1].id},1).hp,CARD[r.team[1].cardId].hp);
 });
 test('双生转换继续使用同一接力触发记录，另一形态不能再领25伤害',()=>{
  const inventory=freshSession({laboratory:true}).players[0].cards,first=Object.keys(TWIN_PARTNERS)[0],partner=TWIN_PARTNERS[first];

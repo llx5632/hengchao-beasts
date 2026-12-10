@@ -10,7 +10,7 @@
 
 **2026-12-05再次确认**：今后所有线上站点测试由用户进行；助手只确认GitHub Actions等发布流程成功，不做线上站点交互、资源或接口测试，不等待用户验收。每次成功部署后，停止本次任务启动的本地预览、测试服务及相关进程，并确认停止。发布前本地验收不变。
 
-发布前完成本地桌面和手机端交互验收，以及现有规则回归、原图验收、部署资源检查和隔离检出检查；按本次明确上线授权执行发布。一键发布保留测试、构建、check:deploy和check:clean门禁，并新增本地test:browser门禁；浏览器检查失败会在提交、推送前停止。首次使用需npm.cmd ci及可用Edge／Playwright Chromium，详见README。
+**2026-12-08发布检查去重**：开发阶段完成规则回归及与改动相关的桌面／手机交互验收。按当次授权发布时，一键发布只运行规则、构建、check:deploy和check:clean本地门禁，不再重复本地全量浏览器回归；任一本地门禁失败仍在提交、推送前停止。全量桌面／手机浏览器回归集中由GitHub Actions执行一次，通过后才部署。原图按资产变更及既有验收要求检查；本地专项浏览器验收需要开发依赖及可用Edge／Playwright Chromium，详见README。
 
 发布后，助手确认GitHub Actions部署成功，记录提交、部署版本、工作流结果和本地验收证据，更新进度文档即可结束任务。线上浏览器交互、资源下载及哈希比对等站点测试由用户自行进行，助手不再主动追加或等待用户测试完成。没有用户反馈时记为“已部署上线，线上测试由用户进行”，不声称线上测试通过；用户后续另行要求线上排查时按当次任务处理。历史线上核验记录保留，此约定不构成后续卡牌的提前发布授权。
 
@@ -26,7 +26,6 @@ npm.cmd test
 npm.cmd run build
 npm.cmd run check:deploy
 npm.cmd run check:clean
-npm.cmd run test:browser
 git remote add origin https://github.com/llx5632/hengchao-beasts.git
 git add .github deploy dist scripts test e2e playwright.config.mjs package.json package-lock.json README.md DEPLOY.md .gitignore
 git commit -m "Prepare current game for GitHub Pages"
@@ -59,13 +58,12 @@ npm.cmd test
 npm.cmd run build
 npm.cmd run check:deploy
 npm.cmd run check:clean
-npm.cmd run test:browser
 git add .github deploy dist scripts test e2e playwright.config.mjs package.json package-lock.json README.md DEPLOY.md .gitignore
 git commit -m "Update game"
 git push
 ```
 
-`deploy/` 是随代码提交的预构建产物；Actions检查规则、部署资源及本地桌面／手机浏览器冒烟后才上传发布。浏览器依赖用npm ci锁定安装，CI使用Chromium；失败报告、截图和trace保留7天。所有浏览器请求仅访问回环地址的部署包，不执行线上站点测试。每次改动后必须重新运行 build。使用一键发布时，卡面修改后在开头输入 `1`；手动发布时先执行 `python scripts/compress-art.py 1024 85`（需要 Pillow），再 build。`deploy-art/` 为本机中间产物，不入库；现有卡图已包含在 `deploy/`。
+`deploy/` 是随代码提交的预构建产物；Actions检查规则、部署资源及全量桌面／手机浏览器回归后才上传发布。本地发布脚本不再执行一次相同的全量浏览器检查。浏览器依赖用npm ci锁定安装，CI使用Chromium；失败报告、截图和trace保留7天。所有浏览器请求仅访问回环地址的部署包，不执行线上站点测试。每次改动后必须重新运行 build。使用一键发布时，卡面修改后在开头输入 `1`；手动发布时先执行 `python scripts/compress-art.py 1024 85`（需要 Pillow），再 build。`deploy-art/` 为本机中间产物，不入库；现有卡图已包含在 `deploy/`。
 
 2026-12-07冒险固定入口部署布局：大厅 `index.html`、冒险 `adventure.html` 和节点 `adventure-encounter.html` 位于部署根目录，地址不含版本号；三份入口中的base共同指向当前版本目录，脚本、样式、卡图及音频继续使用版本化资源。页面跳转统一通过 `dist/site-links.js` 定位站点根目录，兼容GitHub Pages项目子路径及本地预览。每次构建都会刷新这三个入口，部署检查会核对入口内容与当前资源版本，不能单独上传某一入口或旧资源目录。
 

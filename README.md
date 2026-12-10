@@ -2,6 +2,8 @@
 
 当前卡池、已启用技能、存档升级与已有发布结果统一见[主文档当前状态](../衡潮群岛项目文档.md#current-status)。以下按日期保留实现说明；旧更新中的存档安排以后续规则升级为准。
 
+2026-12-08用户确认后续发布检查去重：开发阶段执行规则回归与相关桌面／手机交互；一键发布保留规则、构建、部署资源及隔离检出检查，不再重跑本地全量浏览器回归；GitHub Actions执行全量回归，通过后部署。线上测试由用户进行，部署成功后停止本次本地服务。此为后续流程约定，不自动授权发布游戏。
+
 2026-12-08用户已授权发布机制强化首版；保留全部发布门禁，线上测试由用户进行，成功部署后停止本地试玩服务。实际发布结果见主文档第6.8.29节，以下为发布前本地制作记录。
 
 2026-12-08机制强化首版本地试玩（尚未发布）：五项机制、开局选择、统一三张强化卡、商人强化三选一、玩家2／3／5对NPC3／4／6及敌方buff重估。候选固定、同名机制不重复、支援技能与换对手不误消费或刷新接力；本次规则版本递增，过期对局取消，永久资产和恢复全卡保留。数值及结算边界见主文档第4.4.30节，验收与试玩地址见 `qa/mechanism-local-verification.json`。本轮没有推送或发布。
@@ -74,7 +76,7 @@ npm.cmd run test:browser:report
 
 报告保存在忽略入库的 `browser-results/`，失败保留截图和trace；隔离运行结果复制到 `browser-results/clean/`。普通报告用第三条打开，隔离报告用 `npx.cmd playwright show-report browser-results/clean/report` 查看。只跑手机可执行 `npm.cmd run test:browser -- --project=mobile-390`；端口占用时在本次终端设置 `$env:BROWSER_TEST_PORT='4174'`，可用 `$env:BROWSER_TEST_CHANNEL='chromium'` 明确使用已安装的Playwright Chromium。
 
-一键发布在构建、部署及隔离规则检查后，新增本地浏览器门禁，通过才提交推送；Actions在上传前再次对仓库内部署包运行同样100项，失败保留7天检查产物。浏览器工具及CI门禁已于2026-11-09随cd0bef1发布；本轮新增反刺用例沿用该流程。手机检查为Chromium内核的390px触屏模拟，不能替代真机及Safari测试。
+历史流程（2026-11-09）：一键发布曾在本地与Actions重复执行全量浏览器门禁；2026-12-08起按上方新约定，发布前不再重复本地全量回归，全量浏览器回归统一在Actions中完成，失败保留7天检查产物。浏览器工具及CI门禁已于2026-11-09随cd0bef1发布；本轮新增反刺用例沿用该流程。手机检查为Chromium内核的390px触屏模拟，不能替代真机及Safari测试。
 
 配置与用例：[playwright.config.mjs](playwright.config.mjs) · [smoke.spec.mjs](e2e/smoke.spec.mjs)。测试服务器与可控时钟按[Playwright官方文档](https://playwright.dev/docs/test-webserver)及[Clock说明](https://playwright.dev/docs/clock)使用。
 

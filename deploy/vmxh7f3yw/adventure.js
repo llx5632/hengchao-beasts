@@ -114,7 +114,7 @@ export function enterAdventureNode(run,id){
   check(availableNodes(run).some(n=>n.id===id),'请选择连线可达的下一层节点');
   const next=structuredClone(run);next.node=next.map.flat().find(n=>n.id===id);next.offers=[];next.lastEvent=null;
   if(next.node.type==='event')return enterRandomEvent(next);
-  if(next.node.type==='merchant'){next.status='merchant';next.shop=merchantStock(next);return next;}
+  if(next.node.type==='merchant'){next.status='merchant';next.shopDiscount=0;next.shop=merchantStock(next);return next;}
   if(next.node.type==='rest'){
     for(const c of next.team){c.hp=CARD[c.cardId].hp;c.rest=2;}
     next.history.push(`第${next.node.floor}层：全队恢复（不补回已失去的卡）`);return finishNode(next,null);
@@ -143,7 +143,7 @@ function enterRandomEvent(next){
   next.lastEvent={floor:next.node.floor,kind,text:`随机事件揭晓：${NODE_LABELS[kind]}`};
   next.history.push(`第${next.node.floor}层：${next.lastEvent.text}`);
   if(['battle','point'].includes(kind))return beginEncounter(next,kind);
-  if(kind==='merchant'){next.status='merchant';next.shop=merchantStock(next);return next;}
+  if(kind==='merchant'){next.status='merchant';next.shopDiscount=0;next.shop=merchantStock(next);return next;}
   if(kind==='heal'){
     const c=[...next.team].sort((a,b)=>adventureHp(a)/CARD[a.cardId].hp-adventureHp(b)/CARD[b.cardId].hp)[0];
     const before=c?adventureHp(c):0;if(c)c.hp=Math.min(CARD[c.cardId].hp,before+30);
@@ -256,6 +256,12 @@ function settleEncounter(next,match,old){
   const won=match.mode==='battle'?(match.expedition?.defeated[1]??[]):match.transfers.filter(t=>t.from===1&&t.to===0).map(t=>({id:t.id,cardId:t.cardId}));
   const extra=hasMechanism(next,'wager')&&match.mode==='point'?match.rounds.filter(r=>r.kind==='win'&&r.winner===0&&r.comparison.numbers[0]<r.comparison.numbers[1]).length*10:0;
   const coins=won.length*ADVENTURE_CONFIG.goldPerCard+extra;next.gold=(next.gold??0)+coins;next.goldEarned=(next.goldEarned??0)+coins;
+  if(match.winner===0&&hasMechanism(next,'savings')){const bonus=Math.min(10,Math.floor(next.gold/50)*5);next.gold+=bonus;next.goldEarned+=bonus;}
+  if(match.winner===0&&hasMechanism(next,'reserve')&&match.mode==='battle'&&(match.expedition?.units?.[0]?.length??0)<(match.expedition?.limits?.[0]??0)){
+    const unused=next.team.filter(c=>!(context?.played[0]??[]).includes(c.id)&&adventureHp(c)<CARD[c.cardId].hp).sort((a,b)=>adventureHp(a)/CARD[a.cardId].hp-adventureHp(b)/CARD[b.cardId].hp||a.id.localeCompare(b.id))[0];
+    if(unused)unused.hp=Math.min(CARD[unused.cardId].hp,adventureHp(unused)+20);
+  }
+  if(match.winner===0&&hasMechanism(next,'supply')&&['elite-battle','elite-point'].includes(next.node.type))next.potions++;
   next.lastSettlement={mode:match.mode,winner:match.winner,earnedGold:coins,bonusGold:extra,cardCount:won.length};
   next.history.push(`第${next.node.floor}层：${NODE_LABELS[next.node.type]}${match.winner===0?'胜利':match.winner===1?'失利':'平局'}，实际${match.mode==='battle'?'击败':'赢取'}${won.length}张，获得${coins}金币`);
   finishNode(next,match.winner);
@@ -278,13 +284,13 @@ function merchantStock(run){
 }
 export function buyAdventureItem(run,itemId,replaceId=null){
   check(run.version>=2&&run.status==='merchant','当前不在商人处');
-  const next=structuredClone(run),item=next.shop.find(i=>i.id===itemId);check(item&&!item.sold&&!item.closed,'该商品已售出或不存在');check(next.gold>=item.price,'金币不足');
+  const next=structuredClone(run),item=next.shop.find(i=>i.id===itemId);check(item&&!item.sold&&!item.closed,'该商品已售出或不存在');const discount=next.shopDiscount??(hasMechanism(next,'voucher')?10:0);const price=Math.max(0,item.price-discount);check(next.gold>=price,'金币不足');
   if(item.type==='card'){
     if(next.team.length>=8){const index=next.team.findIndex(c=>c.id===replaceId);check(index>=0,'冒险小队已满，请先选择替换的队员');next.team.splice(index,1);}
     next.team.push(member({id:`bought-${next.seed}-${item.id}`,cardId:item.cardId}));
   }else if(item.type==='potion')next.potions++;
   else {check(!next.shop.some(i=>i.type==='upgrade'&&i.sold),'本店已经选择过强化');if(mechanismKey(item.kind)){check(rewardAvailable(next,item.kind),'该机制已经获得');next.mechanisms.push(mechanismKey(item.kind));}else if(item.kind==='potion')next.potions++;else applyTeamUpgrade(next,item.kind);for(const i of next.shop)if(i.type==='upgrade'&&i.id!==item.id)i.closed=true;}
-  next.gold-=item.price;item.sold=true;next.history.push(`商人交易：${item.type==='card'?CARD[item.cardId].name:item.type==='potion'?'疗伤药':teamRewardLabel(item.kind)}，花费${item.price}金币`);
+  next.gold-=price;if(discount)next.shopDiscount=0;item.sold=true;if(item.type==='upgrade'&&mechanismKey(item.kind)==='voucher')next.shopDiscount=10;next.history.push(`商人交易：${item.type==='card'?CARD[item.cardId].name:item.type==='potion'?'疗伤药':teamRewardLabel(item.kind)}，花费${price}金币`);
   return next;
 }
 export function leaveAdventureMerchant(run){

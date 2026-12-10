@@ -6,7 +6,8 @@ export function adventureProfile(state,p){return state.adventure?.profiles?.[sta
 export function adventureDamageBonus(state,p,skill){return (adventureProfile(state,p).damage?.[skill]??0)+(state.adventure?.teamDamage?.[p]??0)+relayBonus(state,p,CARD[state.cards[p]].skills[skill]);}
 export function adventureAffinity(state,p){return state.adventure&&BEATS[CARD[state.cards[p]].element]===CARD[state.cards[1-p]].element?1.5:1;}
 export function adventurePointCard(match,instance,p){
-  const card=CARD[instance.cardId],bonus=(match.adventure?.profiles?.[instance.id]?.pointHp??0)+(match.adventure?.teamPointHp?.[p]??0);
+  const decider=match.adventure?.mechanisms?.includes('decider')&&p===0&&match.rounds?.length===4?20:0;
+  const card=CARD[instance.cardId],bonus=(match.adventure?.profiles?.[instance.id]?.pointHp??0)+(match.adventure?.teamPointHp?.[p]??0)+decider;
   return bonus?{...card,hp:card.hp+bonus}:card;
 }
 export function adventureFormAvailable(state,instance){

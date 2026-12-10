@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import { publish } from '../scripts/publish.mjs';
 
 function harness({ fail = '', behind = 0, staged = '', title = '更新卡牌 "标题" & $(example)', config = '', changes = 'deploy/index.html', updateImages = '' } = {}) {
@@ -77,7 +78,7 @@ test('发布使用同一代理获取和推送，标题作为完整参数传递�
   assert(!h.calls.find(call => call.args[0] === 'add').args.includes('qa'));
 });
 
-for (const failure of ['fetch', '--test', 'scripts/build-deploy.mjs', 'scripts/check-deploy.mjs', 'scripts/check-clean-checkout.mjs', 'scripts/check-browser.mjs', 'commit']) {
+for (const failure of ['fetch', '--test', 'scripts/build-deploy.mjs', 'scripts/check-deploy.mjs', 'scripts/check-clean-checkout.mjs', 'commit']) {
   test(`${failure} 失败时停止，不推送；检查或构建失败也不暂存`, async () => {
     const h = harness({ fail: failure });
     await assert.rejects(h.execute(), /Simulated/);
@@ -92,10 +93,17 @@ test('远程领先时停止，不构建、不提交、不自动合并', async ()
   assert(!h.calls.some(call => call.args.includes('scripts/build-deploy.mjs') || call.args.includes('commit') || call.args.includes('push')));
 });
 
-test('构建后依次校验部署、干净检出和浏览器，全部通过才允许提交和推送',async()=>{
+test('发布前保留规则、构建、部署及隔离门禁，不再重复本地全量浏览器回归',async()=>{
   const h=harness();await h.execute();
-  const sequence=['scripts/build-deploy.mjs','scripts/check-deploy.mjs','scripts/check-clean-checkout.mjs', 'scripts/check-browser.mjs','add','commit','push'];
+  const sequence=['--test','scripts/build-deploy.mjs','scripts/check-deploy.mjs','scripts/check-clean-checkout.mjs','add','commit','push'];
   assert.deepEqual(h.events.filter(e=>sequence.includes(e)),sequence);
+  assert(!h.calls.some(call=>call.args.some(arg=>arg==='scripts/check-browser.mjs'||arg==='test:browser')));
+});
+
+test('CI保留全量浏览器回归，部署任务必须等待build成功',async()=>{
+  const workflow=await readFile(new URL('../.github/workflows/pages.yml',import.meta.url),'utf8');
+  assert.match(workflow,/^\s+run: npm run test:browser\r?$/m);
+  assert.match(workflow,/\n  deploy:\r?\n    needs: build\r?\n/);
 });
 
 test('空标题取消，没有网络操作或文件变更', async () => {

@@ -116,7 +116,7 @@ export async function publish({
   run(process.execPath, ['scripts/build-deploy.mjs'], { cwd: root, env });
   run(process.execPath, ['scripts/check-deploy.mjs'], { cwd: root, env });
   run(process.execPath, ['scripts/check-clean-checkout.mjs'], { cwd: root, env });
-  run(process.execPath, ['scripts/check-browser.mjs'], { cwd: root, env });
+  log('本地检查通过；全量桌面／手机浏览器回归由 GitHub Actions 执行，通过后才部署。');
   log('\n[4/5] 提交本地更新…');
   localGit('add', '--all', '--', ...publishPaths);
   if (localGit('diff', '--cached', '--name-only')) {
