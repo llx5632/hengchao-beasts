@@ -54,7 +54,7 @@ test('旧规则只取消对局，收藏余额及已领教学奖励保留，刷�
 
 test('抽卡教学暂停刷新续进度，已领取的教学奖励不会因重温重复发放',async({page})=>{
   const value=freshSession();value.tutorial=beginTutorialLesson(null,'supply');value.musicEnabled=false;value.effectsEnabled=false;
-  await openSession(page,value);await drawLesson(page);await act(page,'pause');await page.reload();
+  await openSession(page,value);await drawLesson(page);await act(page,'pause');await loadedImages(page);await page.reload();
   await page.getByRole('button',{name:'继续新手教程',exact:true}).click();
   await expect(page.locator('#tutorial-heading')).toContainText('首次十连');
   await drawLesson(page);await drawLesson(page);const before=await saved(page);
